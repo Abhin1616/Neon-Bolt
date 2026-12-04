@@ -1,0 +1,84 @@
+/* Per-flavor variables. Background is a darker shade of the flavor colour so the can doesn't vanish.
+   Non-classic values are approximate: eyedrop the exact accents from the wrappers. */
+.hero {
+  position: relative;
+  width: 100%;
+  height: 100svh;
+  overflow: hidden;
+  background: var(--hero-bg);
+}
+
+.hero[data-flavor='classic'] {
+  --hero-bg: #050505;
+  --accent: #C8F860;
+  --glow: rgba(200, 248, 96, 0.16);
+}
+
+.hero[data-flavor='blue-razz'] {
+  --hero-bg: #001a3d;
+  --accent: #FF5FA8;
+  --glow: rgba(0, 119, 255, 0.35);
+}
+
+.hero[data-flavor='fruit-punch'] {
+  --hero-bg: #3d0022;
+  --accent: #7CF5C0;
+  --glow: rgba(240, 0, 129, 0.35);
+}
+
+.hero[data-flavor='grape'] {
+  --hero-bg: #14051f;
+  --accent: #FFD43B;
+  --glow: rgba(45, 11, 71, 0.9);
+}
+
+.hero-layers {
+  position: absolute;
+  inset: 0;
+}
+
+/* rim glow behind the can */
+.hero-layers::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(40% 60% at 50% 52%, var(--glow), transparent 70%);
+}
+
+.flavor-word {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-52%);
+  z-index: 1;
+  padding: 0 2vw;
+  text-align: center;
+  font-family: 'Anton', 'Bebas Neue', Impact, sans-serif;
+  color: var(--accent);
+  pointer-events: none;
+  user-select: none;
+}
+
+.flavor-word__text {
+  display: inline-block;
+  white-space: nowrap;
+  line-height: 0.85;
+}
+
+.flavor-word__text>span {
+  display: block;
+}
+
+/* floor line the can stands on. bottom must equal FLOOR_MARGIN in NeonBoltCan.tsx */
+.hero-floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6%;
+  height: 1px;
+  z-index: 1;
+  background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent);
+  opacity: 0.35;
+}
