@@ -28,6 +28,9 @@ const FLOOR_MARGIN = 0.06 // floor line distance from the bottom (fraction). Kee
 const CAM_DIST = 8
 const CAM_FOV = 30 // long-ish lens = flatter, more product-shot look
 const FRONT_YAW = 0 // radians. Rotate the can so the label front faces the camera
+const DRAG_SENSITIVITY = 0.004 // radians per pixel dragged. Lower = slower spin
+const DRAG_FRICTION = 6 // how quickly the spin stops after release. Higher = stops sooner
+const DRAG_MAX_SPEED = 0.05 // cap on the fling speed
 
 // Label texture orientation. Dev keys: M = mirror, F = flipY, R = rotate 90deg (see console)
 type LabelCfg = { flipY: boolean; mirrorX: boolean; rotation: number }
@@ -47,7 +50,7 @@ function applyLabel(t: THREE.Texture, c: LabelCfg) {
   t.needsUpdate = true
 }
 
-function Can({ flavor }: { flavor: Flavor }) {
+function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady?: () => void }) {
   const { scene } = useGLTF(MODEL_URL)
   const tex = useTexture(WRAPPERS[flavor])
 
@@ -55,6 +58,10 @@ function Can({ flavor }: { flavor: Flavor }) {
   const tiltRef = useRef<THREE.Group>(null!)
   const spinRef = useRef<THREE.Group>(null!)
   const floatRef = useRef<THREE.Group>(null!)
+  const dragRef = useRef<THREE.Group>(null!)
+  const drag = useRef({ active: false, lastX: 0, yaw: 0, vel: 0, lastInput: 0, lastMove: 0 })
+  const frames = useRef(0)
+  const reported = useRef(false)
   const reduceMotion = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const mouse = useRef({ x: 0, y: 0 })
   const labelCfg = useRef<LabelCfg>({ ...LABEL })
@@ -83,16 +90,16 @@ function Can({ flavor }: { flavor: Flavor }) {
   const { labelMat, bodyMat } = useMemo(() => {
     const labelMat = new THREE.MeshPhysicalMaterial({
       name: 'Label_final',
-      metalness: 0.15,
-      roughness: 0.4,
-      clearcoat: 1,
-      clearcoatRoughness: 0.12,
+      metalness: 0.12,
+      roughness: 0.38,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.25,
     })
     const bodyMat = new THREE.MeshStandardMaterial({
       name: 'Body_final',
-      color: '#d5d9de',
+      color: '#c2c6cb',
       metalness: 1,
-      roughness: 0.3,
+      roughness: 0.42,
     })
     return { labelMat, bodyMat }
   }, [])
@@ -116,6 +123,12 @@ function Can({ flavor }: { flavor: Flavor }) {
     labelMat.needsUpdate = true
     applyLabel(tex, labelCfg.current)
   }, [tex, labelMat])
+
+  // Dev-only: tweak the materials live from the browser console, e.g. __can.labelMat.roughness = 0.3
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as { __can?: unknown }).__can = { labelMat, bodyMat }
+  }, [labelMat, bodyMat])
 
   // Dev-only keys to find the right label orientation in seconds
   useEffect(() => {
@@ -144,7 +157,51 @@ function Can({ flavor }: { flavor: Flavor }) {
     return () => window.removeEventListener('mousemove', onMove)
   }, [])
 
+  // Drag to spin (to see the back). Coasts with inertia, then eases back to the front when left alone.
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement).closest('.nav, a, button')) return
+      const d = drag.current
+      d.active = true
+      d.lastX = e.clientX
+      d.vel = 0
+      d.lastInput = d.lastMove = performance.now()
+    }
+    const onMove = (e: PointerEvent) => {
+      const d = drag.current
+      if (!d.active) return
+      const dx = e.clientX - d.lastX
+      d.lastX = e.clientX
+      d.yaw += dx * DRAG_SENSITIVITY
+      d.vel = THREE.MathUtils.clamp(dx * DRAG_SENSITIVITY, -DRAG_MAX_SPEED, DRAG_MAX_SPEED)
+      d.lastInput = d.lastMove = performance.now()
+    }
+    const onUp = () => {
+      const d = drag.current
+      if (!d.active) return
+      d.active = false
+      if (performance.now() - d.lastMove > 80) d.vel = 0 // held still before releasing: no fling
+      d.lastInput = performance.now()
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
+
   useFrame((state, dt) => {
+    // tell the page the first frames are rendered (shaders compiled, textures uploaded)
+    if (!reported.current && ++frames.current >= 3) {
+      reported.current = true
+      onReady?.()
+    }
+
     const t = tiltRef.current
     t.rotation.y = THREE.MathUtils.damp(t.rotation.y, mouse.current.x * 0.3, 4, dt)
     t.rotation.x = THREE.MathUtils.damp(t.rotation.x, -mouse.current.y * 0.12, 4, dt)
@@ -152,18 +209,36 @@ function Can({ flavor }: { flavor: Flavor }) {
     if (!reduceMotion.current) {
       floatRef.current.position.y = Math.sin(state.clock.elapsedTime * 0.9) * VH * 0.006
     }
+
+    const d = drag.current
+    if (!d.active) {
+      d.yaw += d.vel * dt * 60
+      d.vel *= Math.exp(-DRAG_FRICTION * dt)
+      if (Math.abs(d.vel) < 0.002 && performance.now() - d.lastInput > 2500) {
+        const target = Math.round(d.yaw / (Math.PI * 2)) * Math.PI * 2
+        d.yaw = THREE.MathUtils.damp(d.yaw, target, 2.5, dt)
+      }
+    }
+    dragRef.current.rotation.y = d.yaw
   })
 
-  // Intro: rise from below, spin once, land
+  // Intro: the can waits below the screen until `play`, then rises, spins once and lands
   useLayoutEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (reduceMotion.current) return
+    const intro = introRef.current
+    const spin = spinRef.current
+    if (!play) {
+      intro.position.y = -VH
+      spin.rotation.y = FRONT_YAW - Math.PI * 2
+      return
+    }
     const ctx = gsap.context(() => {
-      gsap.from(introRef.current.position, { y: -VH, duration: 1.4, ease: 'power3.out' })
-      gsap.from(spinRef.current.rotation, { y: FRONT_YAW - Math.PI * 2, duration: 1.7, ease: 'power3.out' })
+      gsap.to(intro.position, { y: 0, duration: 1.4, ease: 'power3.out' })
+      gsap.to(spin.rotation, { y: FRONT_YAW, duration: 1.7, ease: 'power3.out' })
     })
     return () => ctx.revert()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [play])
 
   return (
     <>
@@ -171,8 +246,10 @@ function Can({ flavor }: { flavor: Flavor }) {
         <group ref={introRef}>
           <group ref={tiltRef}>
             <group ref={floatRef}>
-              <group ref={spinRef} rotation-y={FRONT_YAW} scale={scale}>
-                <primitive object={scene} />
+              <group ref={dragRef}>
+                <group ref={spinRef} rotation-y={FRONT_YAW} scale={scale}>
+                  <primitive object={scene} />
+                </group>
               </group>
             </group>
           </group>
@@ -191,7 +268,15 @@ function Can({ flavor }: { flavor: Flavor }) {
   )
 }
 
-export function NeonBoltCan({ flavor = 'classic' }: { flavor?: Flavor }) {
+export function NeonBoltCan({
+  flavor = 'classic',
+  play = true,
+  onReady,
+}: {
+  flavor?: Flavor
+  play?: boolean
+  onReady?: () => void
+}) {
   const maxDpr = Math.min(window.devicePixelRatio || 1, 2)
   const [dpr, setDpr] = useState(maxDpr)
 
@@ -206,21 +291,22 @@ export function NeonBoltCan({ flavor = 'classic' }: { flavor?: Flavor }) {
       }}
     >
       {/* drops pixel ratio to 1 when fps falls under ~50, restores it when it recovers */}
-      <PerformanceMonitor onDecline={() => setDpr(1)} onIncline={() => setDpr(maxDpr)} />
+      <PerformanceMonitor onDecline={() => setDpr(Math.max(1, maxDpr * 0.75))} onIncline={() => setDpr(maxDpr)} />
 
       <Suspense fallback={null}>
         {/* Studio environment. Vertical strips give the tall highlight lines a can needs */}
         <Environment resolution={256}>
           <Lightformer form="rect" intensity={2} position={[0, 6, 2]} scale={[12, 3, 1]} />
-          <Lightformer form="rect" intensity={2.5} position={[-6, 0, 1]} scale={[3, 12, 1]} />
-          <Lightformer form="rect" intensity={2.5} position={[6, 0, 1]} scale={[3, 12, 1]} />
-          <Lightformer form="rect" intensity={1.2} position={[0, 0, 8]} scale={[8, 5, 1]} />
-          <Lightformer form="rect" intensity={2.5} color="#C8F860" position={[0, 1, -7]} scale={[10, 5, 1]} />
+          <Lightformer form="rect" intensity={2} position={[-6, 0, 4]} scale={[3, 12, 1]} />
+          <Lightformer form="rect" intensity={2} position={[6, 0, 4]} scale={[3, 12, 1]} />
+          <Lightformer form="rect" intensity={0.7} position={[0, 0, 8]} scale={[10, 8, 1]} />
+          <Lightformer form="rect" intensity={1.8} color="#C8F860" position={[0, 1, -7]} scale={[10, 5, 1]} />
         </Environment>
-        <Can flavor={flavor} />
+        <Can flavor={flavor} play={play} onReady={onReady} />
       </Suspense>
     </Canvas>
   )
 }
 
 useGLTF.preload(MODEL_URL)
+useTexture.preload(WRAPPERS.classic)

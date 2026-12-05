@@ -9,9 +9,11 @@ export const FLAVOR_NAMES: Record<Flavor, string> = {
   grape: 'GRAPE',
 }
 
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
 // Giant word behind the can. Fits the width without stretching, stacks two-word names,
-// reveals letter by letter from behind a mask, and drifts opposite to the cursor.
-export function FlavorWord({ word }: { word: string }) {
+// reveals letter by letter once `play` is true, and drifts opposite to the cursor.
+export function FlavorWord({ word, play = true }: { word: string; play?: boolean }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLSpanElement>(null)
   const lines = word.split(' ')
@@ -38,22 +40,28 @@ export function FlavorWord({ word }: { word: string }) {
     return () => ro.disconnect()
   }, [word, lines.length])
 
-  // letter reveal + cursor parallax
+  // letters hidden until `play`, then slide up from behind their masks
   useLayoutEffect(() => {
     const text = textRef.current
-    if (!text) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-
+    if (!text || reduced()) return
     const ctx = gsap.context(() => {
-      gsap.from('.fw-glyph', {
-        yPercent: 115,
-        duration: 1.1,
-        ease: 'power4.out',
-        stagger: 0.05,
-        delay: 0.15,
-      })
+      if (!play) {
+        gsap.set('.fw-glyph', { yPercent: 115 })
+        return
+      }
+      gsap.fromTo(
+        '.fw-glyph',
+        { yPercent: 115 },
+        { yPercent: 0, duration: 1.1, ease: 'power4.out', stagger: 0.05, delay: 0.15 },
+      )
     }, text)
+    return () => ctx.revert()
+  }, [word, play])
 
+  // cursor parallax
+  useLayoutEffect(() => {
+    const text = textRef.current
+    if (!text || reduced()) return
     const xTo = gsap.quickTo(text, 'x', { duration: 1.4, ease: 'power3.out' })
     const yTo = gsap.quickTo(text, 'y', { duration: 1.4, ease: 'power3.out' })
     const onMove = (e: MouseEvent) => {
@@ -63,12 +71,8 @@ export function FlavorWord({ word }: { word: string }) {
       yTo(-ny * window.innerHeight * 0.012)
     }
     window.addEventListener('mousemove', onMove)
-
-    return () => {
-      window.removeEventListener('mousemove', onMove)
-      ctx.revert()
-    }
-  }, [word])
+    return () => window.removeEventListener('mousemove', onMove)
+  }, [])
 
   return (
     <div ref={boxRef} className="flavor-word" aria-hidden="true">

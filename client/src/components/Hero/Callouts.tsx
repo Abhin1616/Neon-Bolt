@@ -11,18 +11,31 @@ const CALLOUTS: Callout[] = [
   { value: '16', label: 'Fl oz', side: 'right', top: '68%' },
 ]
 
-export function Callouts() {
+export function Callouts({ play = true }: { play?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    // starts after the can has landed
     const ctx = gsap.context(() => {
-      gsap.from('.callout__line', { scaleX: 0, duration: 0.8, ease: 'power3.out', stagger: 0.12, delay: 1.5 })
-      gsap.from('.callout__text', { opacity: 0, y: 12, duration: 0.8, ease: 'power3.out', stagger: 0.12, delay: 1.6 })
+      if (!play) {
+        gsap.set('.callout__line', { scaleX: 0 })
+        gsap.set('.callout__text', { opacity: 0, y: 12 })
+        return
+      }
+      // starts after the can has landed
+      gsap.fromTo(
+        '.callout__line',
+        { scaleX: 0 },
+        { scaleX: 1, duration: 0.8, ease: 'power3.out', stagger: 0.12, delay: 1.5 },
+      )
+      gsap.fromTo(
+        '.callout__text',
+        { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: 0.8, ease: 'power3.out', stagger: 0.12, delay: 1.6 },
+      )
     }, ref)
     return () => ctx.revert()
-  }, [])
+  }, [play])
 
   return (
     <div ref={ref} className="callouts" aria-hidden="true">
