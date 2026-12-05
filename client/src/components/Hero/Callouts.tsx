@@ -11,8 +11,11 @@ const CALLOUTS: Callout[] = [
   { value: '16', label: 'Fl oz', side: 'right', top: '68%' },
 ]
 
-export function Callouts({ play = true }: { play?: boolean }) {
+// Hidden until `play`, then they draw in after the can has landed. When `trigger` changes
+// (a flavor change) they fade out at once and draw in again after the new can has arrived.
+export function Callouts({ trigger = 0, play = true }: { trigger?: number; play?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  const played = useRef(false)
 
   useLayoutEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -22,20 +25,28 @@ export function Callouts({ play = true }: { play?: boolean }) {
         gsap.set('.callout__text', { opacity: 0, y: 12 })
         return
       }
-      // starts after the can has landed
-      gsap.fromTo(
+      const first = !played.current
+      played.current = true
+      const tl = gsap.timeline()
+      if (!first) {
+        tl.to('.callout__text', { opacity: 0, y: -8, duration: 0.3, ease: 'power2.in', stagger: 0.04 }, 0)
+        tl.to('.callout__line', { scaleX: 0, duration: 0.3, ease: 'power2.in', stagger: 0.04 }, 0)
+      }
+      tl.fromTo(
         '.callout__line',
         { scaleX: 0 },
-        { scaleX: 1, duration: 0.8, ease: 'power3.out', stagger: 0.12, delay: 1.5 },
+        { scaleX: 1, duration: 0.8, ease: 'power3.out', stagger: 0.12 },
+        first ? 1.5 : 1.45,
       )
-      gsap.fromTo(
+      tl.fromTo(
         '.callout__text',
         { opacity: 0, y: 12 },
-        { opacity: 1, y: 0, duration: 0.8, ease: 'power3.out', stagger: 0.12, delay: 1.6 },
+        { opacity: 1, y: 0, duration: 0.8, ease: 'power3.out', stagger: 0.12 },
+        first ? 1.6 : 1.55,
       )
     }, ref)
     return () => ctx.revert()
-  }, [play])
+  }, [play, trigger])
 
   return (
     <div ref={ref} className="callouts" aria-hidden="true">

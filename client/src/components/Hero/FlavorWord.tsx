@@ -1,22 +1,17 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
-import type { Flavor } from './NeonBoltCan'
-
-export const FLAVOR_NAMES: Record<Flavor, string> = {
-  classic: 'CLASSIC',
-  'blue-razz': 'BLUE RAZZ',
-  'fruit-punch': 'FRUIT PUNCH',
-  grape: 'GRAPE',
-}
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-// Giant word behind the can. Fits the width without stretching, stacks two-word names,
-// reveals letter by letter once `play` is true, and drifts opposite to the cursor.
-export function FlavorWord({ word, play = true }: { word: string; play?: boolean }) {
+// Giant word behind the can. Fits the width without stretching and stacks two-word names.
+// When `word` changes the old letters slide up out of their masks, then the new ones slide in.
+// dir = 1 (next) staggers left to right, dir = -1 (previous) right to left.
+export function FlavorWord({ word, dir = 1, play = true }: { word: string; dir?: number; play?: boolean }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLSpanElement>(null)
-  const lines = word.split(' ')
+  const hasPlayed = useRef(false)
+  const [shown, setShown] = useState(word)
+  const lines = [shown] // always one line: the can covers the middle, so the gap between two words sits behind it
 
   // fit to width
   useLayoutEffect(() => {
@@ -38,9 +33,30 @@ export function FlavorWord({ word, play = true }: { word: string; play?: boolean
     ro.observe(box)
     document.fonts?.ready.then(fit) // re-fit once Anton has loaded
     return () => ro.disconnect()
-  }, [word, lines.length])
+  }, [shown, lines.length])
 
-  // letters hidden until `play`, then slide up from behind their masks
+  // the word changed: slide the old letters out, then swap the text
+  useEffect(() => {
+    if (word === shown) return
+    const text = textRef.current
+    if (!text || reduced()) {
+      setShown(word)
+      return
+    }
+    const tween = gsap.to(text.querySelectorAll('.fw-glyph'), {
+      yPercent: -115,
+      duration: 0.45,
+      ease: 'power3.in',
+      stagger: { each: 0.035, from: dir > 0 ? 'start' : 'end' },
+      onComplete: () => setShown(word),
+    })
+    return () => {
+      tween.kill()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [word])
+
+  // letters hidden until `play`, then slide up from behind their masks (first reveal and every swap)
   useLayoutEffect(() => {
     const text = textRef.current
     if (!text || reduced()) return
@@ -49,14 +65,23 @@ export function FlavorWord({ word, play = true }: { word: string; play?: boolean
         gsap.set('.fw-glyph', { yPercent: 115 })
         return
       }
+      const first = !hasPlayed.current
+      hasPlayed.current = true
       gsap.fromTo(
         '.fw-glyph',
         { yPercent: 115 },
-        { yPercent: 0, duration: 1.1, ease: 'power4.out', stagger: 0.05, delay: 0.15 },
+        {
+          yPercent: 0,
+          duration: first ? 1.1 : 0.8,
+          ease: 'power4.out',
+          stagger: { each: first ? 0.05 : 0.04, from: first || dir > 0 ? 'start' : 'end' },
+          delay: first ? 0.15 : 0,
+        },
       )
     }, text)
     return () => ctx.revert()
-  }, [word, play])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, play])
 
   // cursor parallax
   useLayoutEffect(() => {
@@ -81,7 +106,7 @@ export function FlavorWord({ word, play = true }: { word: string; play?: boolean
           <span key={line} className="fw-line">
             {[...line].map((ch, i) => (
               <span key={i} className="fw-char">
-                <span className="fw-glyph">{ch}</span>
+                <span className="fw-glyph">{ch === ' ' ? '\u00A0' : ch}</span>
               </span>
             ))}
           </span>

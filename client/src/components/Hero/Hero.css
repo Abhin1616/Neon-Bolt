@@ -1,48 +1,49 @@
-/* Per-flavor variables. Background is a darker shade of the flavor colour so the can doesn't vanish.
-   Non-classic values are approximate: eyedrop the exact accents from the wrappers. */
+/* Flavor colours (--hero-bg, --glow, --accent, --word) are set from JavaScript (see flavors.ts and
+   Hero.tsx), which also glides them between flavors. The fallbacks below are Classic. */
+
+/* hide the page scrollbar: it would otherwise appear after the intro and shift the layout */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
 .hero {
   position: relative;
   width: 100%;
   height: 100svh;
   overflow: hidden;
-  background: var(--hero-bg);
-  /* the giant word is a quiet tint of the accent, not the accent itself */
-  --word: color-mix(in srgb, var(--accent) 26%, var(--hero-bg));
+  background: var(--hero-bg, #050505);
+  touch-action: pan-y;
+  /* vertical scroll still works on touch; horizontal drags spin the can */
 }
 
-.hero[data-flavor='classic'] {
-  --hero-bg: #050505;
-  --accent: #C8F860;
-  --glow: rgba(200, 248, 96, 0.16);
-}
-
-.hero[data-flavor='blue-razz'] {
-  --hero-bg: #001a3d;
-  --accent: #FF5FA8;
-  --glow: rgba(0, 119, 255, 0.35);
-}
-
-.hero[data-flavor='fruit-punch'] {
-  --hero-bg: #3d0022;
-  --accent: #7CF5C0;
-  --glow: rgba(240, 0, 129, 0.35);
-}
-
-.hero[data-flavor='grape'] {
-  --hero-bg: #14051f;
-  --accent: #FFD43B;
-  --glow: rgba(45, 11, 71, 0.9);
-}
-
-/* flat nav, no frosted blur (beats index.css by specificity) */
+/* flat nav, no frosted blur; links and border work on any flavor colour */
 .hero .nav {
   background: transparent;
   backdrop-filter: none;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.hero .nav-link {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.hero .nav-link:hover {
+  color: #fff;
 }
 
 .hero-layers {
   position: absolute;
   inset: 0;
+  cursor: grab;
+  user-select: none;
+}
+
+.hero-layers:active {
+  cursor: grabbing;
 }
 
 /* glow behind the can */
@@ -51,7 +52,7 @@
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: radial-gradient(38% 58% at 50% 52%, var(--glow), transparent 70%);
+  background: radial-gradient(38% 58% at 50% 52%, var(--glow, rgba(200, 248, 96, 0.28)), transparent 70%);
 }
 
 /* ---------- giant word ---------- */
@@ -66,8 +67,7 @@
   text-align: center;
   font-family: 'Anton', 'Bebas Neue', Impact, sans-serif;
   letter-spacing: 0.01em;
-  color: var(--word);
-  /* outline alternative: color: transparent; -webkit-text-stroke: 2px var(--accent); */
+  color: var(--word, #37441d);
   pointer-events: none;
   user-select: none;
 }
@@ -76,6 +76,7 @@
   display: inline-block;
   white-space: nowrap;
   line-height: 0.85;
+  will-change: transform;
 }
 
 .fw-line {
@@ -103,7 +104,7 @@
   bottom: 6%;
   height: 1px;
   z-index: 1;
-  background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent);
+  background: linear-gradient(90deg, transparent, var(--accent, #C8F860) 50%, transparent);
   opacity: 0.35;
 }
 
@@ -173,7 +174,7 @@
   font-weight: 500;
   letter-spacing: 0.25em;
   text-transform: uppercase;
-  color: var(--text-muted, #666);
+  color: rgba(255, 255, 255, 0.5);
 }
 
 .callout__line {
@@ -198,7 +199,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent, #C8F860);
 }
 
 .callout--left .callout__line::after {
@@ -215,19 +216,31 @@
   }
 }
 
-/* ---------- drag to spin ---------- */
-.hero {
-  touch-action: pan-y;
-  /* vertical scroll still works on touch; horizontal drags spin the can */
+/* ---------- flavor label (bottom left) ---------- */
+.flavor-label {
+  position: absolute;
+  left: clamp(1rem, 4vw, 3rem);
+  bottom: 2rem;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  pointer-events: none;
 }
 
-.hero-layers {
-  cursor: grab;
-  user-select: none;
+.flavor-label__name {
+  font-family: var(--display, 'Anton'), sans-serif;
+  font-size: clamp(1.4rem, 2.2vw, 2rem);
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #fff;
 }
 
-.hero-layers:active {
-  cursor: grabbing;
+.flavor-label__tag {
+  font-family: var(--sans, system-ui), sans-serif;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.55);
 }
 
 /* ---------- intro ---------- */

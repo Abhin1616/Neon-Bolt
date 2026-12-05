@@ -1,5 +1,5 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   ContactShadows,
   Environment,
@@ -10,15 +10,7 @@ import {
 } from '@react-three/drei'
 import * as THREE from 'three'
 import { gsap } from 'gsap'
-
-export type Flavor = 'classic' | 'blue-razz' | 'fruit-punch' | 'grape'
-
-const WRAPPERS: Record<Flavor, string> = {
-  classic: '/wrappers/classic.png',
-  'blue-razz': '/wrappers/blue-razz.png',
-  'fruit-punch': '/wrappers/fruit-punch.png',
-  grape: '/wrappers/grape.png',
-}
+import { FLAVORS, flavorById, type FlavorId } from './flavors'
 
 const MODEL_URL = '/neon-bolt-can.glb'
 
@@ -31,12 +23,23 @@ const FRONT_YAW = 0 // radians. Rotate the can so the label front faces the came
 const DRAG_SENSITIVITY = 0.004 // radians per pixel dragged. Lower = slower spin
 const DRAG_FRICTION = 6 // how quickly the spin stops after release. Higher = stops sooner
 const DRAG_MAX_SPEED = 0.05 // cap on the fling speed
+const RIM_INTENSITY = 1.2 // coloured edge light that follows the flavor accent. Raise for a stronger glow
 
-// Label texture orientation. Dev keys: M = mirror, F = flipY, R = rotate 90deg (see console)
+// flipY is false for GLB textures (glTF UVs run top-down). Dev keys: M = mirror, F = flipY, R = rotate 90deg
 type LabelCfg = { flipY: boolean; mirrorX: boolean; rotation: number }
-// flipY is false for GLB textures (glTF UVs run top-down). Confirmed with the dev keys.
 const LABEL: LabelCfg = { flipY: false, mirrorX: false, rotation: 0 }
 // ----------------------------------------------------------------------------
+
+// Cap on total drawn pixels. Keeps 4K/5K and Retina screens from rendering many millions of
+// extra pixels; a normal 1080p screen is unaffected. Lower = faster but softer.
+const PIXEL_BUDGET = 4_000_000
+
+function pickDpr() {
+  const native = window.devicePixelRatio || 1
+  const cssPixels = window.innerWidth * window.innerHeight
+  const budgetDpr = Math.sqrt(PIXEL_BUDGET / cssPixels)
+  return Math.max(1, Math.min(native, 2, budgetDpr))
+}
 
 function applyLabel(t: THREE.Texture, c: LabelCfg) {
   t.colorSpace = THREE.SRGBColorSpace
@@ -50,21 +53,60 @@ function applyLabel(t: THREE.Texture, c: LabelCfg) {
   t.needsUpdate = true
 }
 
-function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady?: () => void }) {
+function Can({
+  flavor,
+  dir,
+  play,
+  onReady,
+}: {
+  flavor: FlavorId
+  dir: number
+  play: boolean
+  onReady?: () => void
+}) {
   const { scene } = useGLTF(MODEL_URL)
-  const tex = useTexture(WRAPPERS[flavor])
+  const gl = useThree((s) => s.gl)
+  const viewport = useThree((s) => s.viewport)
+
+  // the first flavor's wrapper is loaded the normal way (so the first frame is never blank)
+  const firstFlavor = useRef(flavor)
+  const tex0 = useTexture(flavorById(firstFlavor.current).wrapper)
 
   const introRef = useRef<THREE.Group>(null!)
   const tiltRef = useRef<THREE.Group>(null!)
-  const spinRef = useRef<THREE.Group>(null!)
   const floatRef = useRef<THREE.Group>(null!)
+  const shiftRef = useRef<THREE.Group>(null!) // slides the can off one side and in from the other
   const dragRef = useRef<THREE.Group>(null!)
+  const turnRef = useRef<THREE.Group>(null!) // the spin that happens during a flavor change
+  const spinRef = useRef<THREE.Group>(null!) // the spin of the intro
+  const rimLeft = useRef<THREE.DirectionalLight>(null!)
+  const rimRight = useRef<THREE.DirectionalLight>(null!)
+
   const drag = useRef({ active: false, lastX: 0, yaw: 0, vel: 0, lastInput: 0, lastMove: 0 })
   const frames = useRef(0)
   const reported = useRef(false)
   const reduceMotion = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const mouse = useRef({ x: 0, y: 0 })
   const labelCfg = useRef<LabelCfg>({ ...LABEL })
+  const dirRef = useRef(dir)
+  dirRef.current = dir
+
+  // all wrappers: loaded and uploaded to the GPU up front, so a flavor change never hitches
+  const texCache = useRef(new Map<FlavorId, THREE.Texture>())
+  const loadPromises = useRef(new Map<FlavorId, Promise<THREE.Texture>>())
+  const currentTex = useRef<THREE.Texture>(tex0)
+  const allLoaded = useRef(false)
+  const loader = useMemo(() => new THREE.TextureLoader(), [])
+
+  // the floor shadow only redraws while the can is moving
+  const [shadowLive, setShadowLive] = useState(false)
+  const shadowTimer = useRef<number | undefined>(undefined)
+  const pulseShadow = useCallback((sec: number) => {
+    setShadowLive(true)
+    window.clearTimeout(shadowTimer.current)
+    shadowTimer.current = window.setTimeout(() => setShadowLive(false), sec * 1000)
+  }, [])
+  useEffect(() => () => window.clearTimeout(shadowTimer.current), [])
 
   // World units visible at the can's depth, derived from camera distance + fov
   const VH = 2 * CAM_DIST * Math.tan(THREE.MathUtils.degToRad(CAM_FOV / 2))
@@ -72,7 +114,7 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
   const floorY = -VH / 2 + VH * FLOOR_MARGIN
   const centerY = floorY + targetH / 2
 
-  // Size + center the model from its bounding box (the old code never did this)
+  // Size + center the model from its bounding box
   const scale = useMemo(() => {
     scene.position.set(0, 0, 0)
     scene.updateMatrixWorld(true)
@@ -118,11 +160,52 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
     if (import.meta.env.DEV) console.log('[can] material names in the GLB:', [...names])
   }, [scene, labelMat, bodyMat])
 
+  // first wrapper onto the label
   useLayoutEffect(() => {
-    labelMat.map = tex
+    applyLabel(tex0, labelCfg.current)
+    texCache.current.set(firstFlavor.current, tex0)
+    currentTex.current = tex0
+    labelMat.map = tex0
     labelMat.needsUpdate = true
-    applyLabel(tex, labelCfg.current)
-  }, [tex, labelMat])
+  }, [tex0, labelMat])
+
+  const loadTex = useCallback(
+    (id: FlavorId) => {
+      let p = loadPromises.current.get(id)
+      if (!p) {
+        p = loader.loadAsync(flavorById(id).wrapper).then((t) => {
+          applyLabel(t, labelCfg.current)
+          gl.initTexture(t) // upload to the GPU now, not in the middle of an animation
+          texCache.current.set(id, t)
+          return t
+        })
+        loadPromises.current.set(id, p)
+      }
+      return p
+    },
+    [gl, loader],
+  )
+
+  // load the other wrappers in the background; the intro waits for them
+  useEffect(() => {
+    let alive = true
+    const done = () => {
+      allLoaded.current = true
+    }
+    Promise.all(
+      FLAVORS.map((f) =>
+        texCache.current.has(f.id) ? Promise.resolve(texCache.current.get(f.id)!) : loadTex(f.id),
+      ),
+    )
+      .then(() => alive && done())
+      .catch((err) => {
+        console.warn('[can] a wrapper failed to load (check the file name in /public/wrappers):', err)
+        if (alive) done()
+      })
+    return () => {
+      alive = false
+    }
+  }, [loadTex])
 
   // Dev-only: tweak the materials live from the browser console, e.g. __can.labelMat.roughness = 0.3
   useEffect(() => {
@@ -140,12 +223,12 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
       else if (k === 'f') c.flipY = !c.flipY
       else if (k === 'r') c.rotation = (c.rotation + Math.PI / 2) % (Math.PI * 2)
       else return
-      applyLabel(tex, c)
+      for (const t of texCache.current.values()) applyLabel(t, c)
       console.log('[label] put these into LABEL at the top of the file:', { ...c })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tex])
+  }, [])
 
   // Cursor tilt
   useEffect(() => {
@@ -196,8 +279,8 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
   }, [])
 
   useFrame((state, dt) => {
-    // tell the page the first frames are rendered (shaders compiled, textures uploaded)
-    if (!reported.current && ++frames.current >= 3) {
+    // tell the page the scene is ready: first frames rendered AND every wrapper uploaded
+    if (!reported.current && ++frames.current >= 3 && allLoaded.current) {
       reported.current = true
       onReady?.()
     }
@@ -232,6 +315,7 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
       spin.rotation.y = FRONT_YAW - Math.PI * 2
       return
     }
+    pulseShadow(3.5)
     const ctx = gsap.context(() => {
       gsap.to(intro.position, { y: 0, duration: 1.4, ease: 'power3.out' })
       gsap.to(spin.rotation, { y: FRONT_YAW, duration: 1.7, ease: 'power3.out' })
@@ -240,15 +324,71 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [play])
 
+  // Flavor change: the can spins and slides off one side, the wrapper is swapped while it is
+  // off-screen, and it comes back in from the other side. dir = 1 is "next": exits left, enters right.
+  const prevFlavor = useRef(flavor)
+  useEffect(() => {
+    if (flavor === prevFlavor.current) return
+    prevFlavor.current = flavor
+    const d = dirRef.current >= 0 ? 1 : -1
+    pulseShadow(2.5)
+
+    const swap = () => {
+      const t = texCache.current.get(flavor)
+      if (t) {
+        currentTex.current = t
+        labelMat.map = t
+      }
+    }
+
+    // the rim light changes colour with the flavor
+    const accent = new THREE.Color(flavorById(flavor).accent)
+    for (const l of [rimLeft.current, rimRight.current]) {
+      if (l) gsap.to(l.color, { r: accent.r, g: accent.g, b: accent.b, duration: 0.9, ease: 'power2.inOut' })
+    }
+
+    if (reduceMotion.current) {
+      swap()
+      return
+    }
+
+    const shift = shiftRef.current
+    const turn = turnRef.current
+    const exitX = viewport.width / 2 + targetH * 0.35 // fully off-screen
+    const tl = gsap.timeline()
+    tl.to(shift.position, { x: -d * exitX, duration: 0.65, ease: 'power2.in' }, 0)
+      .to(turn.rotation, { y: -d * Math.PI, duration: 0.65, ease: 'power2.in' }, 0)
+      .add(() => {
+        // off-screen: jump to the other side and swap the wrapper
+        shift.position.x = d * exitX
+        turn.rotation.y = d * Math.PI
+        swap()
+      })
+      .to(shift.position, { x: 0, duration: 0.9, ease: 'power3.out' })
+      .to(turn.rotation, { y: 0, duration: 0.9, ease: 'power3.out' }, '<')
+
+    return () => {
+      tl.kill()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flavor])
+
   return (
     <>
+      <directionalLight ref={rimLeft} position={[-4, 2, -6]} intensity={RIM_INTENSITY} color={flavorById(firstFlavor.current).accent} />
+      <directionalLight ref={rimRight} position={[4, 2, -6]} intensity={RIM_INTENSITY} color={flavorById(firstFlavor.current).accent} />
+
       <group position-y={centerY}>
         <group ref={introRef}>
           <group ref={tiltRef}>
             <group ref={floatRef}>
-              <group ref={dragRef}>
-                <group ref={spinRef} rotation-y={FRONT_YAW} scale={scale}>
-                  <primitive object={scene} />
+              <group ref={shiftRef}>
+                <group ref={dragRef}>
+                  <group ref={turnRef}>
+                    <group ref={spinRef} rotation-y={FRONT_YAW} scale={scale}>
+                      <primitive object={scene} />
+                    </group>
+                  </group>
                 </group>
               </group>
             </group>
@@ -262,30 +402,21 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
         blur={2.5}
         far={VH * 0.5}
         resolution={256}
-        frames={play ? 180 : 1}
+        frames={shadowLive ? Infinity : 1}
         color="#000000"
       />
     </>
   )
 }
 
-// Cap on total drawn pixels. Keeps 4K/5K and Retina screens from rendering many millions of
-// extra pixels; a normal 1080p screen is unaffected. Lower = faster but softer.
-const PIXEL_BUDGET = 4_000_000
-
-function pickDpr() {
-  const native = window.devicePixelRatio || 1
-  const cssPixels = window.innerWidth * window.innerHeight
-  const budgetDpr = Math.sqrt(PIXEL_BUDGET / cssPixels)
-  return Math.max(1, Math.min(native, 2, budgetDpr))
-}
-
 export function NeonBoltCan({
-  flavor = 'classic',
+  flavor,
+  dir = 1,
   play = true,
   onReady,
 }: {
-  flavor?: Flavor
+  flavor: FlavorId
+  dir?: number
   play?: boolean
   onReady?: () => void
 }) {
@@ -302,23 +433,23 @@ export function NeonBoltCan({
         gl.toneMappingExposure = 1.0
       }}
     >
-      {/* drops pixel ratio to 1 when fps falls under ~50, restores it when it recovers */}
+      {/* drops pixel ratio when fps falls under ~50, restores it when it recovers */}
       <PerformanceMonitor onDecline={() => setDpr(Math.max(1, maxDpr * 0.75))} onIncline={() => setDpr(maxDpr)} />
 
       <Suspense fallback={null}>
-        {/* Studio environment. Vertical strips give the tall highlight lines a can needs */}
+        {/* Studio environment. Wide soft side strips make smooth gradients along the can */}
         <Environment resolution={256}>
           <Lightformer form="rect" intensity={2} position={[0, 6, 2]} scale={[12, 3, 1]} />
           <Lightformer form="rect" intensity={2} position={[-6, 0, 4]} scale={[3, 12, 1]} />
           <Lightformer form="rect" intensity={2} position={[6, 0, 4]} scale={[3, 12, 1]} />
           <Lightformer form="rect" intensity={0.7} position={[0, 0, 8]} scale={[10, 8, 1]} />
-          <Lightformer form="rect" intensity={1.8} color="#C8F860" position={[0, 1, -7]} scale={[10, 5, 1]} />
+          <Lightformer form="rect" intensity={0.8} position={[0, 1, -7]} scale={[10, 5, 1]} />
         </Environment>
-        <Can flavor={flavor} play={play} onReady={onReady} />
+        <Can flavor={flavor} dir={dir} play={play} onReady={onReady} />
       </Suspense>
     </Canvas>
   )
 }
 
 useGLTF.preload(MODEL_URL)
-useTexture.preload(WRAPPERS.classic)
+useTexture.preload(FLAVORS[0].wrapper)
