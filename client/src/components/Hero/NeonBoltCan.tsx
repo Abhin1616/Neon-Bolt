@@ -23,7 +23,7 @@ const WRAPPERS: Record<Flavor, string> = {
 const MODEL_URL = '/neon-bolt-can.glb'
 
 // ---- tune these ------------------------------------------------------------
-const CAN_VIEWPORT_HEIGHT = 0.88 // can height as a fraction of the viewport height
+const CAN_VIEWPORT_HEIGHT = 0.78 // can height as a fraction of the viewport height (clears the nav)
 const FLOOR_MARGIN = 0.06 // floor line distance from the bottom (fraction). Keep in sync with .hero-floor in CSS
 const CAM_DIST = 8
 const CAM_FOV = 30 // long-ish lens = flatter, more product-shot look
@@ -31,7 +31,8 @@ const FRONT_YAW = 0 // radians. Rotate the can so the label front faces the came
 
 // Label texture orientation. Dev keys: M = mirror, F = flipY, R = rotate 90deg (see console)
 type LabelCfg = { flipY: boolean; mirrorX: boolean; rotation: number }
-const LABEL: LabelCfg = { flipY: true, mirrorX: false, rotation: 0 }
+// flipY is false for GLB textures (glTF UVs run top-down). Confirmed with the dev keys.
+const LABEL: LabelCfg = { flipY: false, mirrorX: false, rotation: 0 }
 // ----------------------------------------------------------------------------
 
 function applyLabel(t: THREE.Texture, c: LabelCfg) {
@@ -53,6 +54,8 @@ function Can({ flavor }: { flavor: Flavor }) {
   const introRef = useRef<THREE.Group>(null!)
   const tiltRef = useRef<THREE.Group>(null!)
   const spinRef = useRef<THREE.Group>(null!)
+  const floatRef = useRef<THREE.Group>(null!)
+  const reduceMotion = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const mouse = useRef({ x: 0, y: 0 })
   const labelCfg = useRef<LabelCfg>({ ...LABEL })
 
@@ -141,10 +144,14 @@ function Can({ flavor }: { flavor: Flavor }) {
     return () => window.removeEventListener('mousemove', onMove)
   }, [])
 
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     const t = tiltRef.current
     t.rotation.y = THREE.MathUtils.damp(t.rotation.y, mouse.current.x * 0.3, 4, dt)
     t.rotation.x = THREE.MathUtils.damp(t.rotation.x, -mouse.current.y * 0.12, 4, dt)
+    // slow idle float so the scene is never fully still
+    if (!reduceMotion.current) {
+      floatRef.current.position.y = Math.sin(state.clock.elapsedTime * 0.9) * VH * 0.006
+    }
   })
 
   // Intro: rise from below, spin once, land
@@ -163,8 +170,10 @@ function Can({ flavor }: { flavor: Flavor }) {
       <group position-y={centerY}>
         <group ref={introRef}>
           <group ref={tiltRef}>
-            <group ref={spinRef} rotation-y={FRONT_YAW} scale={scale}>
-              <primitive object={scene} />
+            <group ref={floatRef}>
+              <group ref={spinRef} rotation-y={FRONT_YAW} scale={scale}>
+                <primitive object={scene} />
+              </group>
             </group>
           </group>
         </group>
@@ -193,7 +202,7 @@ export function NeonBoltCan({ flavor = 'classic' }: { flavor?: Flavor }) {
       camera={{ position: [0, 0, CAM_DIST], fov: CAM_FOV, near: 0.1, far: 100 }}
       gl={{ alpha: true, antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping }}
       onCreated={({ gl }) => {
-        gl.toneMappingExposure = 1.1
+        gl.toneMappingExposure = 1.0
       }}
     >
       {/* drops pixel ratio to 1 when fps falls under ~50, restores it when it recovers */}
@@ -202,11 +211,11 @@ export function NeonBoltCan({ flavor = 'classic' }: { flavor?: Flavor }) {
       <Suspense fallback={null}>
         {/* Studio environment. Vertical strips give the tall highlight lines a can needs */}
         <Environment resolution={256}>
-          <Lightformer form="rect" intensity={3} position={[0, 6, 2]} scale={[12, 3, 1]} />
-          <Lightformer form="rect" intensity={5} position={[-6, 0, 1]} scale={[1.5, 12, 1]} />
-          <Lightformer form="rect" intensity={5} position={[6, 0, 1]} scale={[1.5, 12, 1]} />
-          <Lightformer form="rect" intensity={1.5} position={[0, 0, 8]} scale={[8, 5, 1]} />
-          <Lightformer form="rect" intensity={4} color="#C8F860" position={[0, 1, -7]} scale={[10, 5, 1]} />
+          <Lightformer form="rect" intensity={2} position={[0, 6, 2]} scale={[12, 3, 1]} />
+          <Lightformer form="rect" intensity={2.5} position={[-6, 0, 1]} scale={[3, 12, 1]} />
+          <Lightformer form="rect" intensity={2.5} position={[6, 0, 1]} scale={[3, 12, 1]} />
+          <Lightformer form="rect" intensity={1.2} position={[0, 0, 8]} scale={[8, 5, 1]} />
+          <Lightformer form="rect" intensity={2.5} color="#C8F860" position={[0, 1, -7]} scale={[10, 5, 1]} />
         </Environment>
         <Can flavor={flavor} />
       </Suspense>

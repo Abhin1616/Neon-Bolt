@@ -5,6 +5,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { Navigation } from './Navigation'
 import { NeonBoltCan, type Flavor } from './NeonBoltCan'
 import { FlavorWord, FLAVOR_NAMES } from './FlavorWord'
+import { Callouts } from './Callouts'
 import { ScrollCue } from './ScrollCue'
 import './Hero.css'
 
@@ -41,10 +42,12 @@ export function Hero() {
         <FlavorWord word={FLAVOR_NAMES[flavor]} />
         <div className="hero-floor" />
         <NeonBoltCan flavor={flavor} />
+        <Callouts />
+        <div className="hero-vignette" />
+        <div className="hero-grain" />
       </div>
 
       <ScrollCue />
-    
     </section>
   )
 }
