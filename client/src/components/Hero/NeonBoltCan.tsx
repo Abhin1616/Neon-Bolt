@@ -1,4 +1,13 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   ContactShadows,
@@ -24,6 +33,13 @@ const DRAG_SENSITIVITY = 0.004 // radians per pixel dragged. Lower = slower spin
 const DRAG_FRICTION = 6 // how quickly the spin stops after release. Higher = stops sooner
 const DRAG_MAX_SPEED = 0.05 // cap on the fling speed
 const RIM_INTENSITY = 1.2 // coloured edge light that follows the flavor accent. Raise for a stronger glow
+const SHADOW_OPACITY = 0.75
+
+// Where the can ends up in the Ingredients section
+const ING_X = 0.26 // how far right of centre, as a fraction of the screen width
+const ING_SCALE = 0.85 // size relative to the hero
+const ING_TILT = 0.2 // radians. Positive leans the top toward the text on the left
+const BACK_YAW = Math.PI // half a turn: the nutrition panel faces the camera
 
 // flipY is false for GLB textures (glTF UVs run top-down). Dev keys: M = mirror, F = flipY, R = rotate 90deg
 type LabelCfg = { flipY: boolean; mirrorX: boolean; rotation: number }
@@ -53,15 +69,21 @@ function applyLabel(t: THREE.Texture, c: LabelCfg) {
   t.needsUpdate = true
 }
 
+type Motion = MutableRefObject<{ e: number }> // e: 0 = hero, 1 = settled in the Ingredients section
+
 function Can({
   flavor,
   dir,
   play,
+  instant,
+  motion,
   onReady,
 }: {
   flavor: FlavorId
   dir: number
   play: boolean
+  instant: boolean
+  motion: Motion
   onReady?: () => void
 }) {
   const { scene } = useGLTF(MODEL_URL)
@@ -72,6 +94,7 @@ function Can({
   const firstFlavor = useRef(flavor)
   const tex0 = useTexture(flavorById(firstFlavor.current).wrapper)
 
+  const travelRef = useRef<THREE.Group>(null!) // moves the whole can between the hero and the Ingredients pose
   const introRef = useRef<THREE.Group>(null!)
   const tiltRef = useRef<THREE.Group>(null!)
   const floatRef = useRef<THREE.Group>(null!)
@@ -81,7 +104,10 @@ function Can({
   const spinRef = useRef<THREE.Group>(null!) // the spin of the intro
   const rimLeft = useRef<THREE.DirectionalLight>(null!)
   const rimRight = useRef<THREE.DirectionalLight>(null!)
+  const shadowRef = useRef<THREE.Group>(null)
+  const shadowMats = useRef<THREE.Material[] | null>(null)
 
+  const pose = useRef(0) // smoothed copy of motion.e
   const drag = useRef({ active: false, lastX: 0, yaw: 0, vel: 0, lastInput: 0, lastMove: 0 })
   const frames = useRef(0)
   const reported = useRef(false)
@@ -90,6 +116,8 @@ function Can({
   const labelCfg = useRef<LabelCfg>({ ...LABEL })
   const dirRef = useRef(dir)
   dirRef.current = dir
+  const instantRef = useRef(instant)
+  instantRef.current = instant
 
   // all wrappers: loaded and uploaded to the GPU up front, so a flavor change never hitches
   const texCache = useRef(new Map<FlavorId, THREE.Texture>())
@@ -127,6 +155,11 @@ function Can({
     }
     return targetH / size.y
   }, [scene, targetH])
+
+  // roll is applied after the turn, so the tilt stays a tilt on screen when the can turns around
+  useLayoutEffect(() => {
+    travelRef.current.rotation.order = 'ZYX'
+  }, [])
 
   // Materials. Names matter: the effect below can run twice (StrictMode)
   const { labelMat, bodyMat } = useMemo(() => {
@@ -240,9 +273,11 @@ function Can({
     return () => window.removeEventListener('mousemove', onMove)
   }, [])
 
-  // Drag to spin (to see the back). Coasts with inertia, then eases back to the front when left alone.
+  // Drag to spin (to see the back). Only in the hero; further down the page a drag selects text.
+  // Coasts with inertia, then eases back to the front when left alone.
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
+      if (motion.current.e > 0.05) return
       if ((e.target as HTMLElement).closest('.nav, a, button')) return
       const d = drag.current
       d.active = true
@@ -276,13 +311,44 @@ function Can({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
     }
-  }, [])
+  }, [motion])
 
   useFrame((state, dt) => {
     // tell the page the scene is ready: first frames rendered AND every wrapper uploaded
     if (!reported.current && ++frames.current >= 3 && allLoaded.current) {
       reported.current = true
       onReady?.()
+    }
+
+    // Scroll-driven pose: hero (centre, front) -> Ingredients (right, tilted, back facing).
+    // At p = 0 this is the identity, so the hero looks exactly as before.
+    const target = THREE.MathUtils.smootherstep(motion.current.e, 0, 1)
+    const p = (pose.current = THREE.MathUtils.damp(pose.current, target, 8, dt))
+    const vp = state.viewport
+    const narrow = vp.width / vp.height < 1 // phones in portrait: no room beside the text, so the can shrinks away
+    const tr = travelRef.current
+    tr.position.x = narrow ? 0 : p * ING_X * vp.width
+    tr.position.y = centerY * (1 - p)
+    tr.scale.setScalar(narrow ? THREE.MathUtils.lerp(1, 0.001, p) : THREE.MathUtils.lerp(1, ING_SCALE, p))
+    tr.rotation.y = p * BACK_YAW
+    tr.rotation.z = narrow ? 0 : p * ING_TILT
+
+    // the floor shadow fades out as the can leaves the floor
+    const sg = shadowRef.current
+    if (sg) {
+      if (!shadowMats.current) {
+        const mats: THREE.Material[] = []
+        sg.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
+          if (m && m.map) mats.push(m)
+        })
+        if (mats.length) shadowMats.current = mats
+      }
+      const fade = 1 - THREE.MathUtils.clamp(p * 4, 0, 1)
+      shadowMats.current?.forEach((m) => {
+        m.opacity = SHADOW_OPACITY * fade
+      })
+      sg.visible = fade > 0.001
     }
 
     const t = tiltRef.current
@@ -326,6 +392,7 @@ function Can({
 
   // Flavor change: the can spins and slides off one side, the wrapper is swapped while it is
   // off-screen, and it comes back in from the other side. dir = 1 is "next": exits left, enters right.
+  // If the page is already down in the Ingredients section the wrapper is just swapped.
   const prevFlavor = useRef(flavor)
   useEffect(() => {
     if (flavor === prevFlavor.current) return
@@ -347,7 +414,7 @@ function Can({
       if (l) gsap.to(l.color, { r: accent.r, g: accent.g, b: accent.b, duration: 0.9, ease: 'power2.inOut' })
     }
 
-    if (reduceMotion.current) {
+    if (reduceMotion.current || instantRef.current) {
       swap()
       return
     }
@@ -378,7 +445,7 @@ function Can({
       <directionalLight ref={rimLeft} position={[-4, 2, -6]} intensity={RIM_INTENSITY} color={flavorById(firstFlavor.current).accent} />
       <directionalLight ref={rimRight} position={[4, 2, -6]} intensity={RIM_INTENSITY} color={flavorById(firstFlavor.current).accent} />
 
-      <group position-y={centerY}>
+      <group ref={travelRef} position={[0, centerY, 0]}>
         <group ref={introRef}>
           <group ref={tiltRef}>
             <group ref={floatRef}>
@@ -396,8 +463,9 @@ function Can({
         </group>
       </group>
       <ContactShadows
+        ref={shadowRef}
         position={[0, floorY, 0]}
-        opacity={0.75}
+        opacity={SHADOW_OPACITY}
         scale={VH * 1.2}
         blur={2.5}
         far={VH * 0.5}
@@ -409,15 +477,21 @@ function Can({
   )
 }
 
+// One full-screen canvas for the whole page, fixed to the viewport. The sections scroll past
+// underneath it and the can is moved by scroll position (see `motion`).
 export function NeonBoltCan({
   flavor,
   dir = 1,
   play = true,
+  instant = false,
+  motion,
   onReady,
 }: {
   flavor: FlavorId
   dir?: number
   play?: boolean
+  instant?: boolean
+  motion: Motion
   onReady?: () => void
 }) {
   const maxDpr = pickDpr()
@@ -426,7 +500,7 @@ export function NeonBoltCan({
   return (
     <Canvas
       dpr={dpr}
-      style={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none' }}
+      style={{ position: 'fixed', inset: 0, zIndex: 5, pointerEvents: 'none' }}
       camera={{ position: [0, 0, CAM_DIST], fov: CAM_FOV, near: 0.1, far: 100 }}
       gl={{ alpha: true, antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping }}
       onCreated={({ gl }) => {
@@ -445,7 +519,7 @@ export function NeonBoltCan({
           <Lightformer form="rect" intensity={0.7} position={[0, 0, 8]} scale={[10, 8, 1]} />
           <Lightformer form="rect" intensity={0.8} position={[0, 1, -7]} scale={[10, 5, 1]} />
         </Environment>
-        <Can flavor={flavor} dir={dir} play={play} onReady={onReady} />
+        <Can flavor={flavor} dir={dir} play={play} instant={instant} motion={motion} onReady={onReady} />
       </Suspense>
     </Canvas>
   )

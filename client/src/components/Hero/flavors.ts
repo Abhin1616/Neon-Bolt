@@ -9,10 +9,11 @@ export type FlavorDef = {
   name: string // shown as the giant word (always one line)
   wrapper: string // texture path under /public
   tagline: string // small line bottom-left
-  bg: string // page background: a very dark shade of the flavor
+  bg: string // hero background: a very dark shade of the flavor
   glow: string // light behind the can
   accent: string // Order pill, dots, rim light, floor line
   word: string // the giant word: a dim tint of the flavor colour
+  paper: string // Ingredients section background: a very pale tint of the flavor
 }
 
 export const FLAVORS: FlavorDef[] = [
@@ -25,6 +26,7 @@ export const FLAVORS: FlavorDef[] = [
     glow: 'rgba(200, 248, 96, 0.28)',
     accent: '#C8F860',
     word: '#37441d',
+    paper: '#eef1e6',
   },
   {
     id: 'blue-razz',
@@ -35,6 +37,7 @@ export const FLAVORS: FlavorDef[] = [
     glow: 'rgba(0, 119, 255, 0.45)',
     accent: '#FF5FA8', // eyedrop the exact pink from the wrapper
     word: '#00346f',
+    paper: '#e6f0ff',
   },
   {
     id: 'fruit-punch',
@@ -45,6 +48,7 @@ export const FLAVORS: FlavorDef[] = [
     glow: 'rgba(240, 0, 129, 0.4)',
     accent: '#7CF5C0', // guess: eyedrop the exact mint from the wrapper
     word: '#650036',
+    paper: '#ffe9f3',
   },
   {
     id: 'grape',
@@ -55,6 +59,7 @@ export const FLAVORS: FlavorDef[] = [
     glow: 'rgba(110, 40, 170, 0.5)',
     accent: '#FFD43B', // guess: eyedrop the exact yellow from the wrapper
     word: '#3a1060',
+    paper: '#f0e8f8',
   },
 ]
 

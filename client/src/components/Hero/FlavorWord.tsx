@@ -3,15 +3,15 @@ import { gsap } from 'gsap'
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-// Giant word behind the can. Fits the width without stretching and stacks two-word names.
-// When `word` changes the old letters slide up out of their masks, then the new ones slide in.
-// dir = 1 (next) staggers left to right, dir = -1 (previous) right to left.
+// Giant word behind the can. Fits the width without stretching, always on one line, so the gap
+// between two words sits behind the can. When `word` changes the old letters slide up out of
+// their masks, then the new ones slide in. dir = 1 (next) staggers left to right, -1 right to left.
 export function FlavorWord({ word, dir = 1, play = true }: { word: string; dir?: number; play?: boolean }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLSpanElement>(null)
   const hasPlayed = useRef(false)
   const [shown, setShown] = useState(word)
-  const lines = [shown] // always one line: the can covers the middle, so the gap between two words sits behind it
+  const lines = [shown]
 
   // fit to width
   useLayoutEffect(() => {

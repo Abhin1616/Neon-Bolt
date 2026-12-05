@@ -1,0 +1,299 @@
+/* The page colours (--paper, --accent, ...) are set on the page root by Hero.tsx, so this section
+   follows whichever flavor the hero ended on. To make the section dark instead of pale, change the
+   `paper` values in flavors.ts to dark colours and --ink below to white. */
+
+:root {
+    --ink: #0b0b0b;
+}
+
+.ingredients {
+    position: relative;
+    min-height: 100svh;
+    background: var(--paper, #eef1e6);
+    color: var(--ink);
+    padding: clamp(6rem, 14vw, 11rem) 4vw clamp(5rem, 10vw, 9rem);
+}
+
+/* text on the left; the right side stays empty because the can (a fixed canvas) moves there */
+.ing__inner {
+    position: relative;
+    z-index: 6;
+    width: min(52vw, 760px);
+}
+
+.ing__eyebrow {
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(11, 11, 11, 0.6);
+}
+
+.ing__title {
+    margin-top: 1rem;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: clamp(2.5rem, 6vw, 5.5rem);
+    line-height: 0.95;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+}
+
+/* ---------- big numbers ---------- */
+.ing__stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: clamp(1rem, 2.5vw, 2.5rem);
+    margin-top: clamp(2.5rem, 6vw, 5rem);
+}
+
+.ing__stat {
+    padding-top: 1rem;
+    border-top: 2px solid var(--ink);
+}
+
+.ing__value {
+    display: flex;
+    align-items: baseline;
+    gap: 0.25rem;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: clamp(3rem, 6vw, 5.5rem);
+    line-height: 1;
+}
+
+.ing__value small {
+    font-size: 0.32em;
+    letter-spacing: 0.06em;
+}
+
+.ing__label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: rgba(11, 11, 11, 0.6);
+}
+
+/* the flavor colour as a small dot, outlined so it also reads on a pale background */
+.ing__label::before {
+    content: '';
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--accent, #C8F860);
+    box-shadow: 0 0 0 1px rgba(11, 11, 11, 0.25);
+}
+
+/* ---------- what's inside ---------- */
+.ing__inside {
+    margin-top: clamp(3rem, 7vw, 6rem);
+}
+
+.ing__h3 {
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: clamp(1.4rem, 2.4vw, 2rem);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.ing__list {
+    list-style: none;
+    margin-top: 1rem;
+}
+
+.ing__item {
+    display: grid;
+    grid-template-columns: minmax(150px, 0.8fr) 1.4fr;
+    gap: 1rem 2rem;
+    padding: 1rem 0;
+    border-top: 1px solid rgba(11, 11, 11, 0.15);
+}
+
+.ing__item strong {
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.ing__item span {
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: rgba(11, 11, 11, 0.65);
+}
+
+.ing__warn {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid rgba(11, 11, 11, 0.15);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    color: rgba(11, 11, 11, 0.55);
+}
+
+/* ---------- full nutrition facts (hidden until asked for) ---------- */
+.ing__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 2rem;
+    padding: 0.8rem 1.4rem;
+    border: 1px solid var(--ink);
+    border-radius: 999px;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink);
+    transition: background 250ms ease, color 250ms ease;
+}
+
+.ing__toggle:hover {
+    background: var(--ink);
+    color: var(--paper, #fff);
+}
+
+.ing__plus {
+    position: relative;
+    width: 0.7rem;
+    height: 0.7rem;
+}
+
+.ing__plus::before,
+.ing__plus::after {
+    content: '';
+    position: absolute;
+    background: currentColor;
+    transition: transform 300ms ease;
+}
+
+.ing__plus::before {
+    left: 0;
+    right: 0;
+    top: calc(50% - 0.5px);
+    height: 1px;
+}
+
+.ing__plus::after {
+    top: 0;
+    bottom: 0;
+    left: calc(50% - 0.5px);
+    width: 1px;
+}
+
+.ing__toggle[aria-expanded='true'] .ing__plus::after {
+    transform: scaleY(0);
+}
+
+.ing__factswrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 500ms ease;
+}
+
+.ing__factswrap[data-open='true'] {
+    grid-template-rows: 1fr;
+}
+
+.ing__factsinner {
+    min-height: 0;
+    overflow: hidden;
+    max-width: 460px;
+}
+
+.ing__sub {
+    margin-top: 1.5rem;
+    font-size: 0.8rem;
+    color: rgba(11, 11, 11, 0.55);
+}
+
+.ing__row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid rgba(11, 11, 11, 0.12);
+    font-size: 0.9rem;
+}
+
+.ing__row em {
+    font-style: normal;
+    color: rgba(11, 11, 11, 0.55);
+}
+
+.ing__row--big {
+    margin-top: 0.75rem;
+    padding: 0.7rem 0;
+    border-top: 2px solid var(--ink);
+    border-bottom-width: 2px;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: 1.7rem;
+    line-height: 1;
+}
+
+.ing__row--head {
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(11, 11, 11, 0.45);
+}
+
+.ing__foot {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.7rem;
+    line-height: 1.5;
+    color: rgba(11, 11, 11, 0.45);
+}
+
+/* ---------- small screens: the can shrinks away, text takes the full width ---------- */
+@media (max-width: 1000px) {
+    .ing__inner {
+        width: 100%;
+    }
+}
+
+@media (max-width: 560px) {
+    .ing__stats {
+        grid-template-columns: 1fr;
+    }
+
+    .ing__item {
+        grid-template-columns: 1fr;
+        gap: 0.25rem;
+    }
+}
+
+/* ---------- nav once the pale section is under it ---------- */
+.hero .nav,
+.hero .nav-link,
+.hero .nav-logo,
+.hero .nav-logo span {
+    transition: color 300ms ease, background 300ms ease, opacity 300ms ease;
+}
+
+.on-light .hero .nav {
+    background: linear-gradient(to bottom, var(--paper, #eef1e6) 45%, transparent);
+    border-bottom-color: transparent;
+}
+
+.on-light .hero .nav-link {
+    color: rgba(11, 11, 11, 0.6);
+}
+
+.on-light .hero .nav-link:hover {
+    color: var(--ink);
+}
+
+.on-light .hero .nav-logo {
+    color: var(--ink);
+}
+
+.on-light .hero .nav-logo span {
+    color: var(--ink);
+    opacity: 0.55;
+}
