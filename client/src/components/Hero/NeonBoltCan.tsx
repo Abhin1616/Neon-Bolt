@@ -261,11 +261,23 @@ function Can({ flavor, play, onReady }: { flavor: Flavor; play: boolean; onReady
         scale={VH * 1.2}
         blur={2.5}
         far={VH * 0.5}
-        resolution={512}
+        resolution={256}
+        frames={play ? 180 : 1}
         color="#000000"
       />
     </>
   )
+}
+
+// Cap on total drawn pixels. Keeps 4K/5K and Retina screens from rendering many millions of
+// extra pixels; a normal 1080p screen is unaffected. Lower = faster but softer.
+const PIXEL_BUDGET = 4_000_000
+
+function pickDpr() {
+  const native = window.devicePixelRatio || 1
+  const cssPixels = window.innerWidth * window.innerHeight
+  const budgetDpr = Math.sqrt(PIXEL_BUDGET / cssPixels)
+  return Math.max(1, Math.min(native, 2, budgetDpr))
 }
 
 export function NeonBoltCan({
@@ -277,7 +289,7 @@ export function NeonBoltCan({
   play?: boolean
   onReady?: () => void
 }) {
-  const maxDpr = Math.min(window.devicePixelRatio || 1, 2)
+  const maxDpr = pickDpr()
   const [dpr, setDpr] = useState(maxDpr)
 
   return (

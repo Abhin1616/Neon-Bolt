@@ -3,11 +3,11 @@ import { gsap } from 'gsap'
 
 type Callout = { value: string; label: string; side: 'left' | 'right'; top: string }
 
-// Sugar / calories / fl oz match the can label. Caffeine is a made-up number.
+// All numbers match the can label (wrapper artwork). Change them there first, then here.
 const CALLOUTS: Callout[] = [
   { value: '0g', label: 'Sugar', side: 'left', top: '34%' },
   { value: '10', label: 'Calories', side: 'left', top: '62%' },
-  { value: '160mg', label: 'Caffeine', side: 'right', top: '42%' },
+  { value: '300mg', label: 'Caffeine', side: 'right', top: '42%' },
   { value: '16', label: 'Fl oz', side: 'right', top: '68%' },
 ]
 
