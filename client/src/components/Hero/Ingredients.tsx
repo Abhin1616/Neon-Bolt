@@ -1,27 +1,18 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { BEATS } from './beats'
 import './ingredients.css'
 
 gsap.registerPlugin(ScrollTrigger)
 
-// Numbers come from the wrapper artwork. Change them there first, then here.
-const STATS = [
-  { value: 0, unit: 'g', label: 'Sugar' },
-  { value: 10, unit: '', label: 'Calories' },
-  { value: 300, unit: 'mg', label: 'Caffeine' },
-]
+// How far you scroll, in screen heights, for each fact
+const BEAT_SCROLL = 0.8
 
-// The ingredients that matter, in plain language.
-const INSIDE: [string, string][] = [
-  ['Caffeine', '300mg per can, about three cups of coffee. It is what wakes you up.'],
-  ['Taurine', 'An amino acid your body makes on its own and that is also found in meat and fish. Common in energy drinks.'],
-  ['B vitamins', 'B3, B5, B6 and B12. They help your body get energy from food.'],
-  ['Sucralose and acesulfame potassium', 'Zero-calorie sweeteners. They are why there is no sugar.'],
-  ['Citric acid and sodium citrate', 'Citric acid gives the tart citrus bite. Sodium citrate keeps the acidity balanced.'],
-  ['Potassium sorbate and sodium benzoate', 'Preservatives that keep it fresh on the shelf.'],
-  ['Carbonated water and natural flavors', 'The fizz and the flavor.'],
-]
+const INGREDIENTS =
+  'Carbonated water, citric acid, taurine, natural flavors, sodium citrate, caffeine, sucralose, ' +
+  'potassium sorbate and sodium benzoate (preservatives), acesulfame potassium, niacinamide (vitamin B3), ' +
+  'calcium D-pantothenate (vitamin B5), pyridoxine hydrochloride (vitamin B6), cyanocobalamin (vitamin B12).'
 
 const WARNING =
   'High caffeine content. Not recommended for children, pregnant or nursing women, or people sensitive to ' +
@@ -40,54 +31,80 @@ const FACTS: [string, string, string][] = [
   ['Pantothenic acid', '10mg', '200%'],
 ]
 
-// A pale section that slides up over the hero. The can (a separate full-screen canvas) moves to
-// the empty right side while this scrolls; everything here sits on the left.
-export function Ingredients() {
+const pad = (n: number) => String(n).padStart(2, '0')
+
+type Motion = MutableRefObject<{ e: number; beat: number; v: number }>
+
+// A dark panel that slides up over the hero. The can (a separate full-screen canvas) moves to the
+// right while this scrolls, so the text stays on the left. The facts are pinned on screen one at a
+// time, each with a huge outlined number behind the can. The full label sits behind a button.
+export function Ingredients({ motion }: { motion: Motion }) {
   const ref = useRef<HTMLElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
 
   useLayoutEffect(() => {
     const root = ref.current
-    if (!root) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const stage = stageRef.current
+    if (!root || !stage) return
+
+    // reduced motion: no pinning, the facts are simply stacked
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      root.classList.add('ing--static')
+      return
+    }
+
+    const beats = gsap.utils.toArray<HTMLElement>('.ing__beat', stage)
+    const counter = stage.querySelector<HTMLElement>('.ing__count-n')
+    const bar = stage.querySelector<HTMLElement>('.ing__bar-fill')
+    const N = beats.length
+    let lastIdx = 0
 
     const ctx = gsap.context(() => {
-      // everything fades up in sequence when the section comes into view
-      gsap.from('.ing__reveal', {
-        opacity: 0,
-        y: 28,
-        duration: 0.9,
-        ease: 'power3.out',
-        stagger: 0.08,
-        scrollTrigger: { trigger: root, start: 'top 60%', once: true },
-      })
+      gsap.set(beats, { opacity: 0, y: 60 })
+      gsap.set(beats[0], { opacity: 1, y: 0 })
 
-      // the big numbers count up
-      root.querySelectorAll<HTMLElement>('[data-count]').forEach((el) => {
-        const end = Number(el.dataset.count)
-        if (!end) return
-        const obj = { v: 0 }
-        el.textContent = '0'
-        gsap.to(obj, {
-          v: end,
-          duration: 1.6,
-          ease: 'power2.out',
-          snap: { v: 1 },
-          onUpdate: () => {
-            el.textContent = String(obj.v)
-          },
-          scrollTrigger: { trigger: root, start: 'top 60%', once: true },
-        })
+      // each fact fades up, holds, and slides away as the next one arrives (the last one stays)
+      const tl = gsap.timeline()
+      beats.forEach((b, i) => {
+        if (i > 0) tl.to(b, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }, i - 0.05)
+        if (i < N - 1) tl.to(b, { opacity: 0, y: -60, duration: 0.35, ease: 'power2.in' }, i + 0.65)
+      })
+      tl.to({}, { duration: 0 }, N) // makes the timeline exactly N long
+
+      ScrollTrigger.create({
+        trigger: stage,
+        start: 'top top',
+        end: () => `+=${Math.round(window.innerHeight * BEAT_SCROLL * N)}`,
+        pin: true,
+        scrub: true, // no extra smoothing: the page scroll is already smoothed, so the text and the can follow it exactly
+        animation: tl,
+        invalidateOnRefresh: true,
+        onUpdate: (self) => {
+          motion.current.beat = self.progress
+          if (bar) bar.style.transform = `scaleX(${self.progress})`
+          const idx = Math.min(N - 1, Math.floor(self.progress * N))
+          if (idx !== lastIdx && counter) {
+            lastIdx = idx
+            counter.textContent = pad(idx + 1)
+          }
+        },
+        onLeave: () => {
+          motion.current.beat = 1
+        },
+        onLeaveBack: () => {
+          motion.current.beat = 0
+        },
       })
     }, root)
 
-    // the hero above is pinned and adds scroll length, so measure again once everything is placed
+    // the page above adds length of its own, so measure again once everything is placed
     const id = requestAnimationFrame(() => ScrollTrigger.refresh())
     return () => {
       cancelAnimationFrame(id)
       ctx.revert()
     }
-  }, [])
+  }, [motion])
 
   const toggle = () => {
     setOpen((o) => !o)
@@ -96,45 +113,45 @@ export function Ingredients() {
 
   return (
     <section ref={ref} id="ingredients" className="ingredients">
-      <div className="ing__inner">
-        <div className="ing__head ing__reveal">
-          <span className="ing__eyebrow">Ingredients</span>
-          <h2 className="ing__title">What&apos;s in the can</h2>
+      <div ref={stageRef} className="ing__stage">
+        <span className="ing__eyebrow">What&apos;s in the can</span>
+
+        {BEATS.map((b, i) => (
+          <div key={b.label} className="ing__beat">
+            <span className="ing__echo" aria-hidden="true">
+              {pad(i + 1)}
+            </span>
+            <div className="ing__label">{b.label}</div>
+            <div className="ing__big">{b.big}</div>
+            <p className="ing__text">{b.text}</p>
+          </div>
+        ))}
+
+        <div className="ing__count">
+          <span className="ing__count-n">01</span> / {pad(BEATS.length)}
         </div>
-
-        <div className="ing__stats">
-          {STATS.map((s) => (
-            <div key={s.label} className="ing__stat ing__reveal">
-              <div className="ing__value">
-                <span data-count={s.value}>{s.value}</span>
-                <small>{s.unit}</small>
-              </div>
-              <div className="ing__label">{s.label}</div>
-            </div>
-          ))}
+        <div className="ing__bar">
+          <div className="ing__bar-fill" />
         </div>
+      </div>
 
-        <div className="ing__inside">
-          <h3 className="ing__h3 ing__reveal">What&apos;s inside</h3>
-          <ul className="ing__list">
-            {INSIDE.map(([name, text]) => (
-              <li key={name} className="ing__item ing__reveal">
-                <strong>{name}</strong>
-                <span>{text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <div className="ing__end">
+        <div className="ing__end-inner">
+          <h2 className="ing__h2">Full label</h2>
+          <p className="ing__lead">The complete ingredient list and nutrition facts.</p>
+          <p className="ing__warn">{WARNING}</p>
 
-        <p className="ing__warn ing__reveal">{WARNING}</p>
-
-        <div className="ing__reveal">
           <button className="ing__toggle" aria-expanded={open} onClick={toggle}>
-            Full nutrition facts
+            {open ? 'Hide full label' : 'View full label'}
             <span className="ing__plus" aria-hidden="true" />
           </button>
+
           <div className="ing__factswrap" data-open={open} aria-hidden={!open}>
             <div className="ing__factsinner">
+              <h3 className="ing__h3">Ingredients</h3>
+              <p className="ing__list">{INGREDIENTS}</p>
+
+              <h3 className="ing__h3">Nutrition facts</h3>
               <p className="ing__sub">1 serving per container · Serving size 1 can (16 fl oz / 473 mL)</p>
               <div className="ing__row ing__row--big">
                 <span>Calories</span>

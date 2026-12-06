@@ -39,7 +39,11 @@ const SHADOW_OPACITY = 0.75
 const ING_X = 0.26 // how far right of centre, as a fraction of the screen width
 const ING_SCALE = 0.85 // size relative to the hero
 const ING_TILT = 0.2 // radians. Positive leans the top toward the text on the left
-const BACK_YAW = Math.PI // half a turn: the nutrition panel faces the camera
+const BACK_YAW = Math.PI - 0.18 // half a turn so the nutrition panel faces the camera, minus a little so the label sits centred. Raise if it needs to go the other way
+// While the facts scroll by the can does not turn. It only drifts: slowly bigger and a little higher,
+// in one direction, exactly in step with the scroll. Set both to 0 for a completely still can.
+const BEAT_PUSH = 0.06 // grows by this fraction (0.06 = 6%) over all the facts
+const BEAT_RISE = 0.025 // rises by this fraction of the screen height over all the facts
 
 // flipY is false for GLB textures (glTF UVs run top-down). Dev keys: M = mirror, F = flipY, R = rotate 90deg
 type LabelCfg = { flipY: boolean; mirrorX: boolean; rotation: number }
@@ -69,7 +73,8 @@ function applyLabel(t: THREE.Texture, c: LabelCfg) {
   t.needsUpdate = true
 }
 
-type Motion = MutableRefObject<{ e: number }> // e: 0 = hero, 1 = settled in the Ingredients section
+// e: 0 = hero, 1 = settled in the Ingredients section. beat: 0..1 through the four facts. v: scroll velocity
+type Motion = MutableRefObject<{ e: number; beat: number; v: number }>
 
 function Can({
   flavor,
@@ -108,6 +113,8 @@ function Can({
   const shadowMats = useRef<THREE.Material[] | null>(null)
 
   const pose = useRef(0) // smoothed copy of motion.e
+  const poseLiveRef = useRef(false)
+  const [poseLive, setPoseLive] = useState(false) // true once the can has left the hero pose (keeps the shadow drawing)
   const drag = useRef({ active: false, lastX: 0, yaw: 0, vel: 0, lastInput: 0, lastMove: 0 })
   const frames = useRef(0)
   const reported = useRef(false)
@@ -323,17 +330,23 @@ function Can({
     // Scroll-driven pose: hero (centre, front) -> Ingredients (right, tilted, back facing).
     // At p = 0 this is the identity, so the hero looks exactly as before.
     const target = THREE.MathUtils.smootherstep(motion.current.e, 0, 1)
-    const p = (pose.current = THREE.MathUtils.damp(pose.current, target, 8, dt))
+    const p = (pose.current = THREE.MathUtils.damp(pose.current, target, 16, dt))
     const vp = state.viewport
     const narrow = vp.width / vp.height < 1 // phones in portrait: no room beside the text, so the can shrinks away
     const tr = travelRef.current
+
+    // while the facts scroll by, the can makes one steady turn that follows the scroll position exactly
+    const beat = motion.current.beat
+
     tr.position.x = narrow ? 0 : p * ING_X * vp.width
-    tr.position.y = centerY * (1 - p)
-    tr.scale.setScalar(narrow ? THREE.MathUtils.lerp(1, 0.001, p) : THREE.MathUtils.lerp(1, ING_SCALE, p))
+    tr.position.y = centerY * (1 - p) + p * beat * VH * BEAT_RISE
+    tr.scale.setScalar(
+      narrow ? THREE.MathUtils.lerp(1, 0.001, p) : THREE.MathUtils.lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p),
+    )
     tr.rotation.y = p * BACK_YAW
     tr.rotation.z = narrow ? 0 : p * ING_TILT
 
-    // the floor shadow fades out as the can leaves the floor
+    // the shadow sits just under the can wherever it is, and gets a little softer once it hovers
     const sg = shadowRef.current
     if (sg) {
       if (!shadowMats.current) {
@@ -344,11 +357,18 @@ function Can({
         })
         if (mats.length) shadowMats.current = mats
       }
-      const fade = 1 - THREE.MathUtils.clamp(p * 4, 0, 1)
+      const canBottom = tr.position.y - (targetH * tr.scale.x) / 2
+      sg.position.set(tr.position.x, THREE.MathUtils.lerp(floorY, canBottom - VH * 0.07, p), 0)
+      const o = SHADOW_OPACITY * THREE.MathUtils.lerp(1, 0.55, p)
       shadowMats.current?.forEach((m) => {
-        m.opacity = SHADOW_OPACITY * fade
+        m.opacity = o
       })
-      sg.visible = fade > 0.001
+      sg.visible = !(narrow && p > 0.5)
+    }
+    const live = p > 0.001
+    if (live !== poseLiveRef.current) {
+      poseLiveRef.current = live
+      setPoseLive(live)
     }
 
     const t = tiltRef.current
@@ -470,7 +490,7 @@ function Can({
         blur={2.5}
         far={VH * 0.5}
         resolution={256}
-        frames={shadowLive ? Infinity : 1}
+        frames={shadowLive || poseLive ? Infinity : 1}
         color="#000000"
       />
     </>

@@ -1,161 +1,196 @@
-/* The page colours (--paper, --accent, ...) are set on the page root by Hero.tsx, so this section
-   follows whichever flavor the hero ended on. To make the section dark instead of pale, change the
-   `paper` values in flavors.ts to dark colours and --ink below to white. */
-
-:root {
-    --ink: #0b0b0b;
-}
+/* The page colours (--panel, --accent, --glow, ...) are set on the page root by Hero.tsx, so this
+   section follows whichever flavor the hero ended on. The can (a fixed canvas, drawn above
+   everything) sits on the right; the text stays on the left. */
 
 .ingredients {
+    --ing-text: #f2f0ea;
+    --ing-muted: rgba(242, 240, 234, 0.7);
+    --ing-line: rgba(242, 240, 234, 0.18);
     position: relative;
-    min-height: 100svh;
-    background: var(--paper, #eef1e6);
-    color: var(--ink);
-    padding: clamp(6rem, 14vw, 11rem) 4vw clamp(5rem, 10vw, 9rem);
+    background: var(--panel, #1b1f14);
+    color: var(--ing-text);
 }
 
-/* text on the left; the right side stays empty because the can (a fixed canvas) moves there */
-.ing__inner {
+/* ---------- the pinned facts ---------- */
+.ing__stage {
     position: relative;
-    z-index: 6;
-    width: min(52vw, 760px);
+    height: 100svh;
+    overflow: hidden;
 }
 
 .ing__eyebrow {
+    position: absolute;
+    left: 4vw;
+    top: clamp(5.5rem, 13vh, 8rem);
     font-family: var(--sans, system-ui), sans-serif;
     font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.3em;
     text-transform: uppercase;
-    color: rgba(11, 11, 11, 0.6);
+    color: var(--ing-muted);
 }
 
-.ing__title {
-    margin-top: 1rem;
+.ing__beat {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 4vw;
+}
+
+.ing__beat>*:not(.ing__echo) {
+    max-width: 62vw;
+}
+
+.ing__label {
+    margin-bottom: 1rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--accent, #C8F860);
+}
+
+.ing__big {
     font-family: var(--display, 'Anton'), sans-serif;
-    font-weight: 400;
-    font-size: clamp(2.5rem, 6vw, 5.5rem);
-    line-height: 0.95;
+    font-size: clamp(5rem, 15vw, 14rem);
+    line-height: 0.88;
     letter-spacing: 0.01em;
     text-transform: uppercase;
 }
 
-/* ---------- big numbers ---------- */
-.ing__stats {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: clamp(1rem, 2.5vw, 2.5rem);
-    margin-top: clamp(2.5rem, 6vw, 5rem);
+.ing__text {
+    margin-top: 1.5rem;
+    max-width: 36ch;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: clamp(1rem, 1.4vw, 1.3rem);
+    line-height: 1.5;
+    color: var(--ing-muted);
 }
 
-.ing__stat {
-    padding-top: 1rem;
-    border-top: 2px solid var(--ink);
-}
-
-.ing__value {
-    display: flex;
-    align-items: baseline;
-    gap: 0.25rem;
+/* a huge outlined number behind the can, cropped by the screen edge: it fills the right side and
+   lets the can sit in front of something, so it belongs to the scene */
+.ing__echo {
+    position: absolute;
+    right: -3vw;
+    top: 50%;
+    transform: translateY(-50%);
     font-family: var(--display, 'Anton'), sans-serif;
-    font-size: clamp(3rem, 6vw, 5.5rem);
+    font-size: 80vh;
     line-height: 1;
+    color: transparent;
+    -webkit-text-stroke: 2px color-mix(in srgb, var(--accent, #C8F860) 45%, transparent);
+    pointer-events: none;
+    user-select: none;
 }
 
-.ing__value small {
-    font-size: 0.32em;
-    letter-spacing: 0.06em;
-}
-
-.ing__label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-    font-size: 0.75rem;
+.ing__count {
+    position: absolute;
+    left: 4vw;
+    bottom: 2.75rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
     font-weight: 600;
-    letter-spacing: 0.25em;
-    text-transform: uppercase;
-    color: rgba(11, 11, 11, 0.6);
+    letter-spacing: 0.15em;
+    color: var(--ing-muted);
 }
 
-/* the flavor colour as a small dot, outlined so it also reads on a pale background */
-.ing__label::before {
-    content: '';
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 50%;
+.ing__bar {
+    position: absolute;
+    left: 4vw;
+    right: 4vw;
+    bottom: 1.75rem;
+    height: 1px;
+    background: var(--ing-line);
+}
+
+.ing__bar-fill {
+    height: 100%;
     background: var(--accent, #C8F860);
-    box-shadow: 0 0 0 1px rgba(11, 11, 11, 0.25);
+    transform-origin: left center;
+    transform: scaleX(0);
 }
 
-/* ---------- what's inside ---------- */
-.ing__inside {
-    margin-top: clamp(3rem, 7vw, 6rem);
+/* reduced motion: no pinning, the facts are just stacked */
+.ing--static .ing__stage {
+    height: auto;
+    padding: clamp(6rem, 12vw, 9rem) 0 2rem;
 }
 
-.ing__h3 {
+.ing--static .ing__eyebrow {
+    position: static;
+    display: block;
+    padding: 0 4vw 2rem;
+}
+
+.ing--static .ing__beat {
+    position: relative;
+    inset: auto;
+    padding: 2rem 4vw;
+}
+
+.ing--static .ing__echo,
+.ing--static .ing__count,
+.ing--static .ing__bar {
+    display: none;
+}
+
+/* ---------- full label, behind a button ---------- */
+.ing__end {
+    position: relative;
+    padding: clamp(4rem, 9vw, 8rem) 4vw clamp(5rem, 10vw, 9rem);
+    border-top: 1px solid var(--ing-line);
+}
+
+.ing__end-inner {
+    width: min(52vw, 640px);
+}
+
+.ing__h2 {
     font-family: var(--display, 'Anton'), sans-serif;
     font-weight: 400;
-    font-size: clamp(1.4rem, 2.4vw, 2rem);
-    letter-spacing: 0.04em;
+    font-size: clamp(2rem, 4.5vw, 4rem);
+    line-height: 1;
+    letter-spacing: 0.01em;
     text-transform: uppercase;
 }
 
-.ing__list {
-    list-style: none;
-    margin-top: 1rem;
-}
-
-.ing__item {
-    display: grid;
-    grid-template-columns: minmax(150px, 0.8fr) 1.4fr;
-    gap: 1rem 2rem;
-    padding: 1rem 0;
-    border-top: 1px solid rgba(11, 11, 11, 0.15);
-}
-
-.ing__item strong {
-    font-size: 0.9rem;
-    font-weight: 600;
-}
-
-.ing__item span {
-    font-size: 0.9rem;
-    line-height: 1.55;
-    color: rgba(11, 11, 11, 0.65);
+.ing__lead {
+    margin-top: 0.75rem;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--ing-muted);
 }
 
 .ing__warn {
-    margin-top: 1.5rem;
-    padding-top: 1rem;
-    border-top: 1px solid rgba(11, 11, 11, 0.15);
+    margin-top: 1.25rem;
     font-size: 0.8rem;
     line-height: 1.6;
-    color: rgba(11, 11, 11, 0.55);
+    color: rgba(242, 240, 234, 0.5);
 }
 
-/* ---------- full nutrition facts (hidden until asked for) ---------- */
 .ing__toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.75rem;
-    margin-top: 2rem;
+    margin-top: 1.75rem;
     padding: 0.8rem 1.4rem;
-    border: 1px solid var(--ink);
+    border: 1px solid var(--ing-text);
     border-radius: 999px;
     font-family: var(--sans, system-ui), sans-serif;
     font-size: 0.8rem;
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--ink);
+    color: var(--ing-text);
     transition: background 250ms ease, color 250ms ease;
 }
 
 .ing__toggle:hover {
-    background: var(--ink);
-    color: var(--paper, #fff);
+    background: var(--ing-text);
+    color: var(--panel, #1b1f14);
 }
 
 .ing__plus {
@@ -206,10 +241,26 @@
     max-width: 460px;
 }
 
+.ing__h3 {
+    margin-top: 2rem;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: 1.4rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.ing__list {
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+    line-height: 1.7;
+    color: var(--ing-muted);
+}
+
 .ing__sub {
-    margin-top: 1.5rem;
+    margin-top: 0.5rem;
     font-size: 0.8rem;
-    color: rgba(11, 11, 11, 0.55);
+    color: rgba(242, 240, 234, 0.55);
 }
 
 .ing__row {
@@ -217,19 +268,19 @@
     justify-content: space-between;
     gap: 1rem;
     padding: 0.55rem 0;
-    border-bottom: 1px solid rgba(11, 11, 11, 0.12);
+    border-bottom: 1px solid var(--ing-line);
     font-size: 0.9rem;
 }
 
 .ing__row em {
     font-style: normal;
-    color: rgba(11, 11, 11, 0.55);
+    color: rgba(242, 240, 234, 0.55);
 }
 
 .ing__row--big {
     margin-top: 0.75rem;
     padding: 0.7rem 0;
-    border-top: 2px solid var(--ink);
+    border-top: 2px solid var(--ing-text);
     border-bottom-width: 2px;
     font-family: var(--display, 'Anton'), sans-serif;
     font-size: 1.7rem;
@@ -240,60 +291,76 @@
     font-size: 0.7rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: rgba(11, 11, 11, 0.45);
+    color: rgba(242, 240, 234, 0.45);
 }
 
 .ing__foot {
     margin: 1rem 0 0.5rem;
     font-size: 0.7rem;
     line-height: 1.5;
-    color: rgba(11, 11, 11, 0.45);
+    color: rgba(242, 240, 234, 0.45);
 }
 
 /* ---------- small screens: the can shrinks away, text takes the full width ---------- */
 @media (max-width: 1000px) {
-    .ing__inner {
+    .ing__beat>*:not(.ing__echo) {
+        max-width: 100%;
+    }
+
+    .ing__echo {
+        display: none;
+    }
+
+    .ing__end-inner {
         width: 100%;
     }
 }
 
-@media (max-width: 560px) {
-    .ing__stats {
-        grid-template-columns: 1fr;
-    }
+/* ---------- light behind the can, and grain over the whole page ---------- */
+/* The same flavor glow as the hero, now behind the can's spot on the right. It fades in as the can
+   moves there (--ing-e is set from the scroll position). Keep `left` in step with ING_X in NeonBoltCan.tsx. */
+.ing-glow {
+    position: fixed;
+    left: calc(50% + 26vw);
+    top: 50%;
+    width: 90vh;
+    height: 90vh;
+    transform: translate(-50%, -50%);
+    z-index: 4;
+    pointer-events: none;
+    opacity: var(--ing-e, 0);
+    background: radial-gradient(closest-side, var(--glow, rgba(200, 248, 96, 0.28)), transparent);
+}
 
-    .ing__item {
-        grid-template-columns: 1fr;
-        gap: 0.25rem;
+@media (max-aspect-ratio: 1/1) {
+    .ing-glow {
+        display: none;
     }
 }
 
-/* ---------- nav once the pale section is under it ---------- */
-.hero .nav,
-.hero .nav-link,
-.hero .nav-logo,
-.hero .nav-logo span {
-    transition: color 300ms ease, background 300ms ease, opacity 300ms ease;
+/* One fine grain over everything, the can included, so the 3D render and the page share the same
+   texture instead of looking pasted together. */
+.page-grain {
+    position: fixed;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    opacity: 0.06;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-.on-light .hero .nav {
-    background: linear-gradient(to bottom, var(--paper, #eef1e6) 45%, transparent);
+/* ---------- nav ---------- */
+/* slides away while scrolling down, comes back on any scroll up */
+.hero .nav {
+    transition: transform 400ms ease, color 300ms ease, background 300ms ease;
+}
+
+.nav-hidden .hero .nav {
+    transform: translateY(-110%);
+}
+
+/* over the Ingredients panel the nav gets a solid bar in the panel colour so its links don't print over the text */
+.on-block .hero .nav {
+    background: var(--panel, #1b1f14);
     border-bottom-color: transparent;
-}
-
-.on-light .hero .nav-link {
-    color: rgba(11, 11, 11, 0.6);
-}
-
-.on-light .hero .nav-link:hover {
-    color: var(--ink);
-}
-
-.on-light .hero .nav-logo {
-    color: var(--ink);
-}
-
-.on-light .hero .nav-logo span {
-    color: var(--ink);
-    opacity: 0.55;
 }
