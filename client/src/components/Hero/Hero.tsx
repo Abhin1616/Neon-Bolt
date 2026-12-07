@@ -7,9 +7,11 @@ import { NeonBoltCan } from './NeonBoltCan'
 import { FlavorWord } from './FlavorWord'
 import { FlavorLabel } from './FlavorLabel'
 import { Ingredients } from './Ingredients'
+import { Lineup } from './Lineup'
 import { Intro, introSeen, prefersReducedMotion } from './Intro'
 import { ScrollCue } from './ScrollCue'
 import { FLAVORS, MOTION } from './flavors'
+import { createMotion } from './motion'
 import './Hero.css'
 
 gsap.registerPlugin(ScrollTrigger)
@@ -20,15 +22,15 @@ const CSS_VAR = { bg: '--hero-bg', glow: '--glow', accent: '--accent', word: '--
 const pad = (n: number) => String(n).padStart(2, '0')
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
-// This component is the whole page: the intro, the hero, the Ingredients section and the one
-// full-screen canvas that holds the can. (It keeps the name Hero so App.tsx doesn't change.)
+// This component is the whole page: the intro, the hero, the Ingredients section, the Flavors shelf
+// and the one full-screen canvas that holds the cans. (It keeps the name Hero so App.tsx doesn't change.)
 //
 // Scrolling in the hero is stepped: while the page is at the top, one scroll gesture (wheel, swipe or
 // arrow key) moves exactly one flavor and further input is ignored until the change has finished.
 // A gesture past the last flavor glides down to Ingredients; from there scrolling is normal again,
 // and arriving back at the top locks the page into stepped mode again.
 export function Hero() {
-  const motion = useRef({ e: 0, beat: 0, v: 0 }) // e: 0 = can in the hero, 1 = settled in Ingredients. beat: progress through the facts. v: scroll velocity
+  const [motion] = useState(() => ({ current: createMotion() }))
 
   const [ready, setReady] = useState(false) // scene rendered its first frames and all wrappers are uploaded
   const [quick] = useState(introSeen) // seen this session: short cover while loading
@@ -36,14 +38,15 @@ export function Hero() {
   const [introDone, setIntroDone] = useState(prefersReducedMotion) // reduced motion: no intro at all
   const play = revealed // word, can and label all start together
 
-  const [active, setActive] = useState(0) // which flavor the visuals are showing / moving to
+  const [active, setActive] = useState(0) // which flavor the hero / main can is showing
+  const [selected, setSelected] = useState(0) // the flavor picked on the shelf (page colours follow it). Same as active until you pick another
   const [dir, setDir] = useState(1) // 1 = next, -1 = previous
 
   const shown = useRef(0)
   const busy = useRef(false)
   const canStep = useRef(false)
   const lockedRef = useRef(false)
-  const prevActive = useRef(0)
+  const prevSelected = useRef(0)
   const colorTween = useRef<gsap.core.Tween | null>(null)
 
   const onReady = useCallback(() => setReady(true), [])
@@ -78,7 +81,7 @@ export function Hero() {
     COLOR_KEYS.forEach((k) => root.style.setProperty(CSS_VAR[k], FLAVORS[0][k]))
   }, [])
 
-  // colours glide to the new flavor
+  // colours glide to the selected flavor
   const colorsMounted = useRef(false)
   useEffect(() => {
     if (!colorsMounted.current) {
@@ -86,9 +89,9 @@ export function Hero() {
       return
     }
     const root = document.documentElement
-    const from = FLAVORS[prevActive.current]
-    const to = FLAVORS[active]
-    prevActive.current = active
+    const from = FLAVORS[prevSelected.current]
+    const to = FLAVORS[selected]
+    prevSelected.current = selected
     const interps = COLOR_KEYS.map((k) => gsap.utils.interpolate(from[k], to[k]))
     const proxy = { t: 0 }
     colorTween.current?.kill()
@@ -98,7 +101,7 @@ export function Hero() {
       ease: 'power2.inOut',
       onUpdate: () => COLOR_KEYS.forEach((k, i) => root.style.setProperty(CSS_VAR[k], interps[i](proxy.t))),
     })
-  }, [active])
+  }, [selected])
 
   // Smooth scrolling, stepped scrolling in the hero, and the triggers that move the can into Ingredients
   useEffect(() => {
@@ -125,6 +128,7 @@ export function Hero() {
       lenis.stop()
       root.style.overflow = 'hidden'
       root.classList.remove('nav-hidden')
+      setSelected(shown.current) // back in the hero the page colours match the hero flavor again
     }
     const unlock = () => {
       if (!locked) return
@@ -133,14 +137,13 @@ export function Hero() {
       lenis.start()
     }
 
-    // glide down to Ingredients (used after the last flavor and by the nav link)
-    const leaveHero = () => {
-      const ing = document.getElementById('ingredients')
-      if (!ing || busy.current) return
+    // glide down to a section (used after the last flavor and by the nav links)
+    const leaveHero = (to: number | HTMLElement, duration = 1.6) => {
+      if (busy.current) return
       busy.current = true
       unlock()
-      lenis.scrollTo(ing, {
-        duration: 1.6,
+      lenis.scrollTo(to, {
+        duration,
         easing: easeInOutCubic,
         lock: true,
         onComplete: () => {
@@ -155,13 +158,15 @@ export function Hero() {
       const to = shown.current + d
       if (to < 0) return
       if (to >= FLAVORS.length) {
-        leaveHero()
+        const ing = document.getElementById('ingredients')
+        if (ing) leaveHero(ing)
         return
       }
       busy.current = true
       shown.current = to
       setDir(d)
       setActive(to)
+      setSelected(to)
       gsap.delayedCall(MOTION.total, () => {
         busy.current = false
       })
@@ -210,16 +215,27 @@ export function Hero() {
       }
     }
 
-    // nav links: "Ingredients" glides there instead of jumping, so the can's move always plays
+    // where a nav link should scroll to. "Flavors" goes to the end of the shelf, where the cans are in place.
+    const sectionTarget = (id: string): number | HTMLElement | null => {
+      if (id === 'flavors') {
+        const st = ScrollTrigger.getById('lineup')
+        return st ? st.end : document.getElementById('flavors')
+      }
+      return document.getElementById(id)
+    }
+
+    // nav links glide instead of jumping, so the can's moves always play
     const onClick = (e: MouseEvent) => {
       const a = (e.target as HTMLElement).closest('a[href^="#"]') as HTMLAnchorElement | null
       if (!a) return
       e.preventDefault()
       const id = a.getAttribute('href')!.slice(1)
-      if (id === 'ingredients') {
-        if (locked) leaveHero()
-        else lenis.scrollTo('#ingredients', { duration: 1.4, easing: easeInOutCubic })
-      }
+      if (id !== 'ingredients' && id !== 'flavors') return
+      const to = sectionTarget(id)
+      if (to == null) return
+      const duration = id === 'flavors' ? 2.4 : 1.6
+      if (locked) leaveHero(to, duration)
+      else lenis.scrollTo(to, { duration, easing: easeInOutCubic })
     }
 
     lenis.on('scroll', (l: Lenis) => {
@@ -266,7 +282,7 @@ export function Hero() {
           },
         }),
       )
-      // once the coloured section is under the nav, the nav switches to dark text
+      // once the dark panel is under the nav, the nav gets a solid bar
       triggers.push(
         ScrollTrigger.create({
           trigger: ing,
@@ -277,7 +293,7 @@ export function Hero() {
       )
     }
 
-    // the facts sequence adds scroll length, so measure again once fonts and layout have settled
+    // the pinned sections add scroll length, so measure again once fonts and layout have settled
     document.fonts?.ready.then(() => ScrollTrigger.refresh())
 
     return () => {
@@ -292,7 +308,7 @@ export function Hero() {
       gsap.ticker.remove(tick)
       lenis.destroy()
     }
-  }, [])
+  }, [motion])
 
   const flavor = FLAVORS[active]
 
@@ -314,6 +330,7 @@ export function Hero() {
       </section>
 
       <Ingredients motion={motion} />
+      <Lineup motion={motion} selected={selected} onSelect={setSelected} />
 
       <div className="ing-glow" />
       <NeonBoltCan flavor={flavor.id} dir={dir} play={play} motion={motion} onReady={onReady} />

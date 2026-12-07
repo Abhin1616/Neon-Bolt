@@ -1,0 +1,165 @@
+/* The Flavors shelf. The cans themselves are 3D (the full-screen canvas), drawn exactly over the
+   .lineup__slot buttons. A plain dark background; each flavor only brings its own glow. */
+
+.lineup {
+    position: relative;
+    background: #0b0b0b;
+    color: #f2f0ea;
+}
+
+.lineup__stage {
+    position: relative;
+    height: 100svh;
+    overflow: hidden;
+}
+
+.lineup__head {
+    position: absolute;
+    left: 4vw;
+    top: clamp(5.5rem, 13vh, 8rem);
+}
+
+.lineup__eyebrow {
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(242, 240, 234, 0.65);
+}
+
+.lineup__title {
+    margin-top: 0.75rem;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: clamp(2.5rem, 6vw, 5.5rem);
+    line-height: 0.95;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+}
+
+/* four columns, no gap, so the line under each can joins into one shelf */
+.lineup__row {
+    position: absolute;
+    left: 8vw;
+    right: 8vw;
+    bottom: 13svh;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+}
+
+.lineup__col {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: opacity 300ms ease;
+}
+
+/* while one can is hovered, the others (and their glow and text) dim */
+.lineup__row:has(.lineup__slot:hover) .lineup__col:not(:has(.lineup__slot:hover)) {
+    opacity: 0.45;
+}
+
+/* the light under and behind each can, in its own flavor colour */
+.lineup__glow {
+    position: absolute;
+    left: 50%;
+    top: 40%;
+    width: 130%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+/* the empty spot the 3D can is drawn over. Its bottom edge is the shelf. */
+.lineup__slot {
+    position: relative;
+    width: 100%;
+    height: 56svh;
+    border-bottom: 1px solid rgba(242, 240, 234, 0.25);
+    cursor: pointer;
+}
+
+.lineup__slot:focus-visible {
+    outline: 1px solid rgba(242, 240, 234, 0.5);
+    outline-offset: -1px;
+}
+
+.lineup__info {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 1.1rem;
+    max-width: 15vw;
+    text-align: center;
+    pointer-events: none;
+}
+
+.lineup__name {
+    position: relative;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: clamp(1.1rem, 1.6vw, 1.5rem);
+    letter-spacing: 0.06em;
+    transition: color 300ms ease;
+}
+
+.lineup__name::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -0.35rem;
+    height: 2px;
+    background: var(--c);
+    transform: scaleX(0);
+    transition: transform 300ms ease;
+}
+
+.lineup__col[data-selected='true'] .lineup__name {
+    color: var(--c);
+}
+
+.lineup__col[data-selected='true'] .lineup__name::after {
+    transform: scaleX(1);
+}
+
+.lineup__tag {
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: rgba(242, 240, 234, 0.55);
+}
+
+/* reduced motion: no pinning, everything is simply there */
+.lineup--static .lineup__stage {
+    height: 100svh;
+}
+
+/* phones: the 3D cans are not shown yet, so only the names remain */
+@media (max-aspect-ratio: 1/1) {
+    .lineup__row {
+        grid-template-columns: repeat(2, 1fr);
+        row-gap: 2rem;
+    }
+
+    .lineup__slot {
+        height: 2rem;
+        border-bottom: 0;
+    }
+
+    .lineup__glow {
+        display: none;
+    }
+
+    .lineup__info {
+        max-width: 40vw;
+    }
+}
+
+/* nav: a solid bar in the section colour while it overlaps this section */
+.on-lineup .hero .nav {
+    background: #0b0b0b;
+    border-bottom-color: transparent;
+}

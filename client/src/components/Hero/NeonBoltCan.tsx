@@ -1,13 +1,4 @@
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MutableRefObject,
-} from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   ContactShadows,
@@ -20,6 +11,7 @@ import {
 import * as THREE from 'three'
 import { gsap } from 'gsap'
 import { FLAVORS, flavorById, type FlavorId } from './flavors'
+import type { Motion } from './motion'
 
 const MODEL_URL = '/neon-bolt-can.glb'
 
@@ -45,6 +37,13 @@ const BACK_YAW = Math.PI - 0.18 // half a turn so the nutrition panel faces the 
 // in one direction, exactly in step with the scroll. Set both to 0 for a completely still can.
 const BEAT_PUSH = 0.06 // grows by this fraction (0.06 = 6%) over all the facts
 const BEAT_RISE = 0.025 // rises by this fraction of the screen height over all the facts
+
+// Flavors lineup: the main can first hovers above the shelf, then drops into its slot
+const HOVER_Y = 0.14 // height of the hover, as a fraction of the screen height above the centre
+const HOVER_SCALE = 0.8 // size while hovering
+const HOVER_YAW = 1.5 // radians: the can is turned sideways while it flies over
+const HOVER_Z = 1.2 // world units toward the camera, so it passes in front of the other cans
+const LIFT = 0.03 // how far a hovered can lifts, as a fraction of the screen height
 // ----------------------------------------------------------------------------
 
 // Cap on total drawn pixels. Keeps 4K/5K and Retina screens from rendering many millions of
@@ -66,7 +65,16 @@ function prepareLabel(t: THREE.Texture) {
   t.needsUpdate = true
 }
 
-type Motion = MutableRefObject<{ e: number; beat: number; v: number }> // e: 0 = hero, 1 = settled in Ingredients. beat: 0..1 through the facts
+const { lerp, damp, clamp, smootherstep } = THREE.MathUtils
+const clamp01 = (v: number) => clamp(v, 0, 1)
+const easeInOut = (t: number) => t * t * (3 - 2 * t)
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
+// like easeOut, but overshoots the end a little and settles back
+const easeOutBack = (t: number) => {
+  const c1 = 1.2
+  const c3 = c1 + 1
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2)
+}
 
 function Can({
   flavor,
@@ -86,12 +94,13 @@ function Can({
   const { scene } = useGLTF(MODEL_URL)
   const gl = useThree((s) => s.gl)
   const viewport = useThree((s) => s.viewport)
+  const activeIdx = FLAVORS.findIndex((f) => f.id === flavor)
 
   // the first flavor's wrapper is loaded the normal way (so the first frame is never blank)
   const firstFlavor = useRef(flavor)
   const tex0 = useTexture(flavorById(firstFlavor.current).wrapper)
 
-  const travelRef = useRef<THREE.Group>(null!) // moves the whole can between the hero and the Ingredients pose
+  const travelRef = useRef<THREE.Group>(null!) // moves the main can between the hero, Ingredients and the shelf
   const introRef = useRef<THREE.Group>(null!)
   const tiltRef = useRef<THREE.Group>(null!)
   const floatRef = useRef<THREE.Group>(null!)
@@ -101,12 +110,21 @@ function Can({
   const spinRef = useRef<THREE.Group>(null!) // the spin of the intro
   const rimLeft = useRef<THREE.DirectionalLight>(null!)
   const rimRight = useRef<THREE.DirectionalLight>(null!)
-  const shadowRef = useRef<THREE.Group>(null)
+  const shadowRef = useRef<THREE.Group>(null) // under the main can
   const shadowMats = useRef<THREE.Material[] | null>(null)
+  const shelfShadowRef = useRef<THREE.Group>(null) // under the whole shelf
+  const shelfShadowMats = useRef<THREE.Material[] | null>(null)
+  const cloneRefs = useRef<(THREE.Group | null)[]>([])
+  const cloneYawRefs = useRef<(THREE.Group | null)[]>([])
+  const hoverLift = useRef<number[]>(FLAVORS.map(() => 0))
+  const mapsSynced = useRef(false)
 
   const pose = useRef(0) // smoothed copy of motion.e
+  const lineupPose = useRef(0) // smoothed copy of motion.lineup
   const poseLiveRef = useRef(false)
   const [poseLive, setPoseLive] = useState(false) // true once the can has left the hero pose (keeps the shadow drawing)
+  const lineupLiveRef = useRef(false)
+  const [lineupLive, setLineupLive] = useState(false) // true while the shelf is on screen
   const drag = useRef({ active: false, lastX: 0, yaw: 0, vel: 0, lastInput: 0, lastMove: 0 })
   const frames = useRef(0)
   const reported = useRef(false)
@@ -173,14 +191,23 @@ function Can({
     return { labelMat, bodyMat }
   }, [])
 
+  // The shelf: one copy of the can per flavor (the copy of the main can's own flavor stays hidden).
+  // They share the model and the metal, and each gets its own label material with its own wrapper.
+  const labelMats = useMemo(() => FLAVORS.map(() => labelMat.clone()), [labelMat])
+  const clones = useMemo(() => FLAVORS.map(() => scene.clone(true)), [scene])
+
   useLayoutEffect(() => {
-    const pick = (m: THREE.Material) => (m.name.toLowerCase().startsWith('label') ? labelMat : bodyMat)
-    scene.traverse((o) => {
-      const mesh = o as THREE.Mesh
-      if (!mesh.isMesh) return
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(pick) : pick(mesh.material)
-    })
-  }, [scene, labelMat, bodyMat])
+    const apply = (root: THREE.Object3D, label: THREE.Material) => {
+      const pick = (m: THREE.Material) => (m.name.toLowerCase().startsWith('label') ? label : bodyMat)
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh
+        if (!mesh.isMesh) return
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(pick) : pick(mesh.material)
+      })
+    }
+    apply(scene, labelMat)
+    clones.forEach((c, i) => apply(c, labelMats[i]))
+  }, [scene, clones, labelMat, labelMats, bodyMat])
 
   // first wrapper onto the label
   useLayoutEffect(() => {
@@ -253,7 +280,7 @@ function Can({
       const dx = e.clientX - d.lastX
       d.lastX = e.clientX
       d.yaw += dx * DRAG_SENSITIVITY
-      d.vel = THREE.MathUtils.clamp(dx * DRAG_SENSITIVITY, -DRAG_MAX_SPEED, DRAG_MAX_SPEED)
+      d.vel = clamp(dx * DRAG_SENSITIVITY, -DRAG_MAX_SPEED, DRAG_MAX_SPEED)
       d.lastInput = d.lastMove = performance.now()
     }
     const onUp = () => {
@@ -282,25 +309,82 @@ function Can({
       onReady?.()
     }
 
-    // Scroll-driven pose: hero (centre, front) -> Ingredients (right, tilted, back facing).
-    // At p = 0 this is the identity, so the hero looks exactly as before.
-    const target = THREE.MathUtils.smootherstep(motion.current.e, 0, 1)
-    const p = (pose.current = THREE.MathUtils.damp(pose.current, target, 16, dt))
+    // once every wrapper is loaded, give each shelf can its own wrapper
+    if (!mapsSynced.current && allLoaded.current) {
+      mapsSynced.current = true
+      FLAVORS.forEach((f, i) => {
+        const t = texCache.current.get(f.id)
+        if (t) {
+          labelMats[i].map = t
+          labelMats[i].needsUpdate = true
+        }
+      })
+    }
+
     const vp = state.viewport
+    const W = window.innerWidth
+    const H = window.innerHeight
     const narrow = vp.width / vp.height < 1 // phones in portrait: no room beside the text, so the can shrinks away
+
+    const target = smootherstep(motion.current.e, 0, 1)
+    const p = (pose.current = damp(pose.current, target, 16, dt))
+    const L = (lineupPose.current = damp(lineupPose.current, motion.current.lineup, 16, dt))
+    const beat = motion.current.beat
     const tr = travelRef.current
 
-    // while the facts scroll by the can only drifts: slowly bigger and a little higher, with the scroll
-    const beat = motion.current.beat
-    tr.position.x = narrow ? 0 : p * ING_X * vp.width
-    tr.position.y = centerY * (1 - p) + p * beat * VH * BEAT_RISE
-    tr.scale.setScalar(
-      narrow ? THREE.MathUtils.lerp(1, 0.001, p) : THREE.MathUtils.lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p),
-    )
-    tr.rotation.y = p * BACK_YAW
-    tr.rotation.z = narrow ? 0 : p * ING_TILT
+    // where an empty slot on the shelf is, in the 3D scene's units
+    const slotEls = motion.current.slots
+    const slotWorld = (i: number) => {
+      const el = slotEls[i]
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return {
+        x: ((r.left + r.width / 2 - W / 2) / W) * vp.width,
+        y: -((r.top + r.height / 2 - H / 2) / H) * vp.height,
+        bottom: -((r.bottom - H / 2) / H) * vp.height,
+        s: r.height / (H * CAN_VIEWPORT_HEIGHT), // size relative to the hero can
+      }
+    }
+    const lineupOn = L > 0.001 && !narrow && !!slotEls[activeIdx]
 
-    // the shadow sits just under the can wherever it is, and gets a little softer once it hovers
+    for (let i = 0; i < hoverLift.current.length; i++) {
+      hoverLift.current[i] = damp(hoverLift.current[i], motion.current.hover === i ? 1 : 0, 8, dt)
+    }
+
+    // Main can, step 1: its pose in the hero / Ingredients. At p = 0 this is the identity,
+    // so the hero looks exactly as before. While the facts scroll by it only drifts a little.
+    let x = narrow ? 0 : p * ING_X * vp.width
+    let y = centerY * (1 - p) + p * beat * VH * BEAT_RISE
+    let s = narrow ? lerp(1, 0.001, p) : lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p)
+    let yaw = p * BACK_YAW
+    let roll = narrow ? 0 : p * ING_TILT
+    let z = 0
+
+    // Main can, step 2: on the shelf. It rises to hover above the row (q1) while the other cans
+    // arrive and leave its gap open, then drops into the gap (q2), turning to face you.
+    const slot = lineupOn ? slotWorld(activeIdx) : null
+    if (slot) {
+      const q1 = easeInOut(clamp01(L / 0.4))
+      const q2 = easeOutBack(clamp01((L - 0.5) / 0.4))
+      x = lerp(x, 0, q1)
+      y = lerp(y, HOVER_Y * VH, q1)
+      s = lerp(s, HOVER_SCALE, q1)
+      yaw = lerp(yaw, HOVER_YAW, q1)
+      roll = lerp(roll, 0, q1)
+      z = lerp(z, HOVER_Z, q1)
+      x = lerp(x, slot.x, q2)
+      y = lerp(y, slot.y, q2)
+      s = lerp(s, slot.s, q2)
+      yaw = lerp(yaw, 0, q2)
+      z = lerp(z, 0, q2)
+      y += hoverLift.current[activeIdx] * VH * LIFT * clamp01((L - 0.85) / 0.15) // lifts when hovered, once landed
+    }
+    tr.position.set(x, y, z)
+    tr.scale.setScalar(s)
+    tr.rotation.y = yaw
+    tr.rotation.z = roll
+
+    // the shadow under the main can sits just below it wherever it is; it fades out as the shelf takes over
     const sg = shadowRef.current
     if (sg) {
       if (!shadowMats.current) {
@@ -311,13 +395,13 @@ function Can({
         })
         if (mats.length) shadowMats.current = mats
       }
-      const canBottom = tr.position.y - (targetH * tr.scale.x) / 2
-      sg.position.set(tr.position.x, THREE.MathUtils.lerp(floorY, canBottom - VH * 0.07, p), 0)
-      const o = SHADOW_OPACITY * THREE.MathUtils.lerp(1, 0.55, p)
+      const canBottom = y - (targetH * s) / 2
+      sg.position.set(x, lerp(floorY, canBottom - VH * 0.07, p), 0)
+      const o = SHADOW_OPACITY * lerp(1, 0.55, p) * (1 - clamp01(L * 3))
       shadowMats.current?.forEach((m) => {
         m.opacity = o
       })
-      sg.visible = !(narrow && p > 0.5)
+      sg.visible = !(narrow && p > 0.5) && o > 0.002
     }
     const live = p > 0.001
     if (live !== poseLiveRef.current) {
@@ -325,9 +409,54 @@ function Can({
       setPoseLive(live)
     }
 
+    // the shadow under the whole shelf
+    const ss = shelfShadowRef.current
+    if (ss) {
+      if (!shelfShadowMats.current) {
+        const mats: THREE.Material[] = []
+        ss.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
+          if (m && m.map) mats.push(m)
+        })
+        if (mats.length) shelfShadowMats.current = mats
+      }
+      const base = lineupOn ? slotWorld(0) : null
+      if (base) ss.position.set(0, base.bottom - VH * 0.005, 0)
+      const o = SHADOW_OPACITY * 0.85 * easeInOut(clamp01(L * 4))
+      shelfShadowMats.current?.forEach((m) => {
+        m.opacity = o
+      })
+      ss.visible = lineupOn
+    }
+    if (lineupOn !== lineupLiveRef.current) {
+      lineupLiveRef.current = lineupOn
+      setLineupLive(lineupOn)
+    }
+
+    // the other three cans rise into their slots one after another; the main can's own gap stays open
+    let rank = 0
+    for (let i = 0; i < clones.length; i++) {
+      const g = cloneRefs.current[i]
+      const gy = cloneYawRefs.current[i]
+      if (!g || !gy) continue
+      const sw = lineupOn && i !== activeIdx ? slotWorld(i) : null
+      if (!sw) {
+        g.visible = false
+        continue
+      }
+      const arr = easeOutCubic(clamp01((L - 0.04 - 0.08 * rank) / 0.3))
+      rank++
+      g.visible = arr > 0.001
+      const idle = reduceMotion.current ? 0 : Math.sin(state.clock.elapsedTime * 0.9 + i * 1.7) * VH * 0.006
+      g.position.set(sw.x, sw.y - (1 - arr) * VH * 0.9 + idle * arr + hoverLift.current[i] * VH * LIFT, 0)
+      g.scale.setScalar(sw.s * lerp(0.92, 1, arr))
+      const toward = motion.current.hover === i ? mouse.current.x * 0.35 : 0
+      gy.rotation.y = damp(gy.rotation.y, FRONT_YAW + toward, 6, dt)
+    }
+
     const t = tiltRef.current
-    t.rotation.y = THREE.MathUtils.damp(t.rotation.y, mouse.current.x * 0.3, 4, dt)
-    t.rotation.x = THREE.MathUtils.damp(t.rotation.x, -mouse.current.y * 0.12, 4, dt)
+    t.rotation.y = damp(t.rotation.y, mouse.current.x * 0.3, 4, dt)
+    t.rotation.x = damp(t.rotation.x, -mouse.current.y * 0.12, 4, dt)
     // slow idle float so the scene is never fully still
     if (!reduceMotion.current) {
       floatRef.current.position.y = Math.sin(state.clock.elapsedTime * 0.9) * VH * 0.006
@@ -338,8 +467,8 @@ function Can({
       d.yaw += d.vel * dt * 60
       d.vel *= Math.exp(-DRAG_FRICTION * dt)
       if (Math.abs(d.vel) < 0.002 && performance.now() - d.lastInput > 2500) {
-        const target = Math.round(d.yaw / (Math.PI * 2)) * Math.PI * 2
-        d.yaw = THREE.MathUtils.damp(d.yaw, target, 2.5, dt)
+        const snap = Math.round(d.yaw / (Math.PI * 2)) * Math.PI * 2
+        d.yaw = damp(d.yaw, snap, 2.5, dt)
       }
     }
     dragRef.current.rotation.y = d.yaw
@@ -366,7 +495,7 @@ function Can({
 
   // Flavor change: the can spins and slides off one side, the wrapper is swapped while it is
   // off-screen, and it comes back in from the other side. dir = 1 is "next": exits left, enters right.
-  // If the page is already down in the Ingredients section the wrapper is just swapped.
+  // If the page is already down in Ingredients the wrapper is just swapped.
   const prevFlavor = useRef(flavor)
   useEffect(() => {
     if (flavor === prevFlavor.current) return
@@ -433,6 +562,28 @@ function Can({
           </group>
         </group>
       </group>
+
+      {/* the shelf cans (hidden until the Flavors section) */}
+      {clones.map((c, i) => (
+        <group
+          key={FLAVORS[i].id}
+          ref={(g) => {
+            cloneRefs.current[i] = g
+          }}
+          visible={false}
+        >
+          <group
+            ref={(g) => {
+              cloneYawRefs.current[i] = g
+            }}
+          >
+            <group scale={scale}>
+              <primitive object={c} />
+            </group>
+          </group>
+        </group>
+      ))}
+
       <ContactShadows
         ref={shadowRef}
         position={[0, floorY, 0]}
@@ -444,12 +595,23 @@ function Can({
         frames={shadowLive || poseLive ? Infinity : 1}
         color="#000000"
       />
+      <ContactShadows
+        ref={shelfShadowRef}
+        position={[0, floorY, 0]}
+        opacity={SHADOW_OPACITY}
+        scale={VH * 2.6}
+        blur={3}
+        far={VH * 0.6}
+        resolution={512}
+        frames={lineupLive ? Infinity : 1}
+        color="#000000"
+      />
     </>
   )
 }
 
 // One full-screen canvas for the whole page, fixed to the viewport. The sections scroll past
-// underneath it and the can is moved by scroll position (see `motion`).
+// underneath it and the cans are moved by scroll position (see `motion`).
 export function NeonBoltCan({
   flavor,
   dir = 1,

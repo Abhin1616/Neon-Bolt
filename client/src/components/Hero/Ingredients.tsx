@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { BEATS } from './beats'
+import type { Motion } from './motion'
 import './ingredients.css'
 
 gsap.registerPlugin(ScrollTrigger)
@@ -32,8 +33,6 @@ const FACTS: [string, string, string][] = [
 ]
 
 const pad = (n: number) => String(n).padStart(2, '0')
-
-type Motion = MutableRefObject<{ e: number; beat: number; v: number }>
 
 // A dark panel that slides up over the hero. The can (a separate full-screen canvas) moves to the
 // right while this scrolls, so the text stays on the left. The facts are pinned on screen one at a
