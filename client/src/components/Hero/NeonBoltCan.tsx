@@ -36,18 +36,15 @@ const RIM_INTENSITY = 1.2 // coloured edge light that follows the flavor accent.
 const SHADOW_OPACITY = 0.75
 
 // Where the can ends up in the Ingredients section
-const ING_X = 0.26 // how far right of centre, as a fraction of the screen width
+const ING_X = 0.26 // how far right of centre, as a fraction of the screen width. Keep in sync with .ing-glow in ingredients.css
 const ING_SCALE = 0.85 // size relative to the hero
 const ING_TILT = 0.2 // radians. Positive leans the top toward the text on the left
-const BACK_YAW = Math.PI - 0.18 // half a turn so the nutrition panel faces the camera, minus a little so the label sits centred. Raise if it needs to go the other way
+const BACK_YAW = Math.PI - 0.18 // half a turn so the nutrition panel faces the camera, minus a little so the label sits centred
+
 // While the facts scroll by the can does not turn. It only drifts: slowly bigger and a little higher,
 // in one direction, exactly in step with the scroll. Set both to 0 for a completely still can.
 const BEAT_PUSH = 0.06 // grows by this fraction (0.06 = 6%) over all the facts
 const BEAT_RISE = 0.025 // rises by this fraction of the screen height over all the facts
-
-// flipY is false for GLB textures (glTF UVs run top-down). Dev keys: M = mirror, F = flipY, R = rotate 90deg
-type LabelCfg = { flipY: boolean; mirrorX: boolean; rotation: number }
-const LABEL: LabelCfg = { flipY: false, mirrorX: false, rotation: 0 }
 // ----------------------------------------------------------------------------
 
 // Cap on total drawn pixels. Keeps 4K/5K and Retina screens from rendering many millions of
@@ -61,20 +58,15 @@ function pickDpr() {
   return Math.max(1, Math.min(native, 2, budgetDpr))
 }
 
-function applyLabel(t: THREE.Texture, c: LabelCfg) {
+function prepareLabel(t: THREE.Texture) {
   t.colorSpace = THREE.SRGBColorSpace
-  t.flipY = c.flipY
+  t.flipY = false // glTF UVs run top-down
   t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.center.set(0.5, 0.5)
-  t.repeat.set(c.mirrorX ? -1 : 1, 1)
-  t.offset.set(0, 0)
-  t.rotation = c.rotation
   t.anisotropy = 16
   t.needsUpdate = true
 }
 
-// e: 0 = hero, 1 = settled in the Ingredients section. beat: 0..1 through the four facts. v: scroll velocity
-type Motion = MutableRefObject<{ e: number; beat: number; v: number }>
+type Motion = MutableRefObject<{ e: number; beat: number; v: number }> // e: 0 = hero, 1 = settled in Ingredients. beat: 0..1 through the facts
 
 function Can({
   flavor,
@@ -120,7 +112,6 @@ function Can({
   const reported = useRef(false)
   const reduceMotion = useRef(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const mouse = useRef({ x: 0, y: 0 })
-  const labelCfg = useRef<LabelCfg>({ ...LABEL })
   const dirRef = useRef(dir)
   dirRef.current = dir
   const instantRef = useRef(instant)
@@ -129,7 +120,6 @@ function Can({
   // all wrappers: loaded and uploaded to the GPU up front, so a flavor change never hitches
   const texCache = useRef(new Map<FlavorId, THREE.Texture>())
   const loadPromises = useRef(new Map<FlavorId, Promise<THREE.Texture>>())
-  const currentTex = useRef<THREE.Texture>(tex0)
   const allLoaded = useRef(false)
   const loader = useMemo(() => new THREE.TextureLoader(), [])
 
@@ -157,9 +147,6 @@ function Can({
     const size = box.getSize(new THREE.Vector3())
     const c = box.getCenter(new THREE.Vector3())
     scene.position.set(-c.x, -c.y, -c.z)
-    if (import.meta.env.DEV && size.y < Math.max(size.x, size.z)) {
-      console.warn('[can] model looks like it is lying down (height < width). Check root rotation.', size)
-    }
     return targetH / size.y
   }, [scene, targetH])
 
@@ -187,24 +174,18 @@ function Can({
   }, [])
 
   useLayoutEffect(() => {
-    const names = new Set<string>()
-    const pick = (m: THREE.Material) => {
-      names.add(m.name)
-      return m.name.toLowerCase().startsWith('label') ? labelMat : bodyMat
-    }
+    const pick = (m: THREE.Material) => (m.name.toLowerCase().startsWith('label') ? labelMat : bodyMat)
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh
       if (!mesh.isMesh) return
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(pick) : pick(mesh.material)
     })
-    if (import.meta.env.DEV) console.log('[can] material names in the GLB:', [...names])
   }, [scene, labelMat, bodyMat])
 
   // first wrapper onto the label
   useLayoutEffect(() => {
-    applyLabel(tex0, labelCfg.current)
+    prepareLabel(tex0)
     texCache.current.set(firstFlavor.current, tex0)
-    currentTex.current = tex0
     labelMat.map = tex0
     labelMat.needsUpdate = true
   }, [tex0, labelMat])
@@ -214,7 +195,7 @@ function Can({
       let p = loadPromises.current.get(id)
       if (!p) {
         p = loader.loadAsync(flavorById(id).wrapper).then((t) => {
-          applyLabel(t, labelCfg.current)
+          prepareLabel(t)
           gl.initTexture(t) // upload to the GPU now, not in the middle of an animation
           texCache.current.set(id, t)
           return t
@@ -238,37 +219,11 @@ function Can({
       ),
     )
       .then(() => alive && done())
-      .catch((err) => {
-        console.warn('[can] a wrapper failed to load (check the file name in /public/wrappers):', err)
-        if (alive) done()
-      })
+      .catch(() => alive && done()) // a missing wrapper must not hold the intro forever
     return () => {
       alive = false
     }
   }, [loadTex])
-
-  // Dev-only: tweak the materials live from the browser console, e.g. __can.labelMat.roughness = 0.3
-  useEffect(() => {
-    if (!import.meta.env.DEV) return
-    ;(window as unknown as { __can?: unknown }).__can = { labelMat, bodyMat }
-  }, [labelMat, bodyMat])
-
-  // Dev-only keys to find the right label orientation in seconds
-  useEffect(() => {
-    if (!import.meta.env.DEV) return
-    const onKey = (e: KeyboardEvent) => {
-      const c = labelCfg.current
-      const k = e.key.toLowerCase()
-      if (k === 'm') c.mirrorX = !c.mirrorX
-      else if (k === 'f') c.flipY = !c.flipY
-      else if (k === 'r') c.rotation = (c.rotation + Math.PI / 2) % (Math.PI * 2)
-      else return
-      for (const t of texCache.current.values()) applyLabel(t, c)
-      console.log('[label] put these into LABEL at the top of the file:', { ...c })
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
 
   // Cursor tilt
   useEffect(() => {
@@ -280,7 +235,7 @@ function Can({
     return () => window.removeEventListener('mousemove', onMove)
   }, [])
 
-  // Drag to spin (to see the back). Only in the hero; further down the page a drag selects text.
+  // Drag to spin (to see the back). Only in the hero.
   // Coasts with inertia, then eases back to the front when left alone.
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
@@ -335,9 +290,8 @@ function Can({
     const narrow = vp.width / vp.height < 1 // phones in portrait: no room beside the text, so the can shrinks away
     const tr = travelRef.current
 
-    // while the facts scroll by, the can makes one steady turn that follows the scroll position exactly
+    // while the facts scroll by the can only drifts: slowly bigger and a little higher, with the scroll
     const beat = motion.current.beat
-
     tr.position.x = narrow ? 0 : p * ING_X * vp.width
     tr.position.y = centerY * (1 - p) + p * beat * VH * BEAT_RISE
     tr.scale.setScalar(
@@ -422,10 +376,7 @@ function Can({
 
     const swap = () => {
       const t = texCache.current.get(flavor)
-      if (t) {
-        currentTex.current = t
-        labelMat.map = t
-      }
+      if (t) labelMat.map = t
     }
 
     // the rim light changes colour with the flavor

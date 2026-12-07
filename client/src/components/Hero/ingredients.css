@@ -2,6 +2,26 @@
    section follows whichever flavor the hero ended on. The can (a fixed canvas, drawn above
    everything) sits on the right; the text stays on the left. */
 
+/* The page is not meant to be selectable. Form fields (for the order section later) still are. */
+html,
+body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+img,
+canvas {
+    -webkit-user-drag: none;
+}
+
 .ingredients {
     --ing-text: #f2f0ea;
     --ing-muted: rgba(242, 240, 234, 0.7);
