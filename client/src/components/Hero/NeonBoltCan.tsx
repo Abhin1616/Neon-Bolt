@@ -12,6 +12,17 @@ import * as THREE from 'three'
 import { gsap } from 'gsap'
 import { FLAVORS, flavorById, type FlavorId } from './flavors'
 import type { Motion } from './motion'
+import {
+  CAN_CY,
+  CAN_H,
+  CAN_Z,
+  COOLER,
+  COOLER_SHIFT,
+  COOLER_YAW,
+  CoolerModel,
+  SLOT_X,
+  createCoolerApi,
+} from './Cooler'
 
 const MODEL_URL = '/neon-bolt-can.glb'
 
@@ -38,12 +49,15 @@ const BACK_YAW = Math.PI - 0.18 // half a turn so the nutrition panel faces the 
 const BEAT_PUSH = 0.06 // grows by this fraction (0.06 = 6%) over all the facts
 const BEAT_RISE = 0.025 // rises by this fraction of the screen height over all the facts
 
-// Flavors lineup: the main can first hovers above the shelf, then drops into its slot
+// Cooler: the main can first hovers in front of the cooler, then drops into its own spot
 const HOVER_Y = 0.14 // height of the hover, as a fraction of the screen height above the centre
 const HOVER_SCALE = 0.8 // size while hovering
 const HOVER_YAW = 1.5 // radians: the can is turned sideways while it flies over
-const HOVER_Z = 1.2 // world units toward the camera, so it passes in front of the other cans
-const LIFT = 0.03 // how far a hovered can lifts, as a fraction of the screen height
+const HOVER_Z = 1.2 // world units toward the camera, so it passes in front of the cooler
+const LIFT = 0.03 // how far a hovered can lifts, as a fraction of the cooler height
+const COLD_LIGHT = 1.4 // brightness of the cold LED light inside the cooler (raise for a stronger blue tint on the cans)
+const FROST = 0.26 // how strong the frost on the glass is (0 = none)
+const FROST_HOVER = 0.15 // frost while the cursor is over the cooler
 // ----------------------------------------------------------------------------
 
 // Cap on total drawn pixels. Keeps 4K/5K and Retina screens from rendering many millions of
@@ -68,13 +82,13 @@ function prepareLabel(t: THREE.Texture) {
 const { lerp, damp, clamp, smootherstep } = THREE.MathUtils
 const clamp01 = (v: number) => clamp(v, 0, 1)
 const easeInOut = (t: number) => t * t * (3 - 2 * t)
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
 // like easeOut, but overshoots the end a little and settles back
 const easeOutBack = (t: number) => {
   const c1 = 1.2
   const c3 = c1 + 1
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2)
 }
+const LED_COLOR = new THREE.Color('#cff6ff')
 
 function Can({
   flavor,
@@ -94,13 +108,13 @@ function Can({
   const { scene } = useGLTF(MODEL_URL)
   const gl = useThree((s) => s.gl)
   const viewport = useThree((s) => s.viewport)
-  const activeIdx = FLAVORS.findIndex((f) => f.id === flavor)
+  const activeIdx = FLAVORS.findIndex((f) => f.id === flavor) // the main can: the one that came from the hero
 
   // the first flavor's wrapper is loaded the normal way (so the first frame is never blank)
   const firstFlavor = useRef(flavor)
   const tex0 = useTexture(flavorById(firstFlavor.current).wrapper)
 
-  const travelRef = useRef<THREE.Group>(null!) // moves the main can between the hero, Ingredients and the shelf
+  const travelRef = useRef<THREE.Group>(null!) // moves the main can between the hero, Ingredients and the cooler
   const introRef = useRef<THREE.Group>(null!)
   const tiltRef = useRef<THREE.Group>(null!)
   const floatRef = useRef<THREE.Group>(null!)
@@ -112,19 +126,22 @@ function Can({
   const rimRight = useRef<THREE.DirectionalLight>(null!)
   const shadowRef = useRef<THREE.Group>(null) // under the main can
   const shadowMats = useRef<THREE.Material[] | null>(null)
-  const shelfShadowRef = useRef<THREE.Group>(null) // under the whole shelf
-  const shelfShadowMats = useRef<THREE.Material[] | null>(null)
+  const coolerRef = useRef<THREE.Group>(null!) // the 3D cooler and the other cans standing in it
+  const coolerApi = useRef(createCoolerApi())
   const cloneRefs = useRef<(THREE.Group | null)[]>([])
   const cloneYawRefs = useRef<(THREE.Group | null)[]>([])
   const hoverLift = useRef<number[]>(FLAVORS.map(() => 0))
   const mapsSynced = useRef(false)
+  const lightLevel = useRef(0)
+  const frostLevel = useRef(FROST)
+  const tmpV = useMemo(() => new THREE.Vector3(), [])
+  const ndc = useMemo(() => new THREE.Vector2(), [])
+  const raycaster = useMemo(() => new THREE.Raycaster(), [])
 
   const pose = useRef(0) // smoothed copy of motion.e
   const lineupPose = useRef(0) // smoothed copy of motion.lineup
   const poseLiveRef = useRef(false)
   const [poseLive, setPoseLive] = useState(false) // true once the can has left the hero pose (keeps the shadow drawing)
-  const lineupLiveRef = useRef(false)
-  const [lineupLive, setLineupLive] = useState(false) // true while the shelf is on screen
   const drag = useRef({ active: false, lastX: 0, yaw: 0, vel: 0, lastInput: 0, lastMove: 0 })
   const frames = useRef(0)
   const reported = useRef(false)
@@ -156,6 +173,7 @@ function Can({
   const targetH = VH * CAN_VIEWPORT_HEIGHT
   const floorY = -VH / 2 + VH * FLOOR_MARGIN
   const centerY = floorY + targetH / 2
+  const canScaleInCooler = CAN_H / targetH // a can in the cooler, relative to the hero can (before the cooler's own scale)
 
   // Size + center the model from its bounding box
   const scale = useMemo(() => {
@@ -191,7 +209,7 @@ function Can({
     return { labelMat, bodyMat }
   }, [])
 
-  // The shelf: one copy of the can per flavor (the copy of the main can's own flavor stays hidden).
+  // The cans in the cooler: one copy of the can per flavor (the copy of the main can's own flavor stays hidden).
   // They share the model and the metal, and each gets its own label material with its own wrapper.
   const labelMats = useMemo(() => FLAVORS.map(() => labelMat.clone()), [labelMat])
   const clones = useMemo(() => FLAVORS.map(() => scene.clone(true)), [scene])
@@ -262,6 +280,20 @@ function Can({
     return () => window.removeEventListener('mousemove', onMove)
   }, [])
 
+  // Clicking a can in the cooler picks that flavor. (Clicks on buttons, links and the nav are left alone.)
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('button, a, .nav')) return
+      const i = motion.current.rayHover
+      if (i >= 0) motion.current.onPick?.(i)
+    }
+    window.addEventListener('click', onClick)
+    return () => {
+      window.removeEventListener('click', onClick)
+      document.documentElement.style.cursor = ''
+    }
+  }, [motion])
+
   // Drag to spin (to see the back). Only in the hero.
   // Coasts with inertia, then eases back to the front when left alone.
   useEffect(() => {
@@ -309,7 +341,7 @@ function Can({
       onReady?.()
     }
 
-    // once every wrapper is loaded, give each shelf can its own wrapper
+    // once every wrapper is loaded, give each cooler can its own wrapper
     if (!mapsSynced.current && allLoaded.current) {
       mapsSynced.current = true
       FLAVORS.forEach((f, i) => {
@@ -324,6 +356,7 @@ function Can({
     const vp = state.viewport
     const W = window.innerWidth
     const H = window.innerHeight
+    const time = state.clock.elapsedTime
     const narrow = vp.width / vp.height < 1 // phones in portrait: no room beside the text, so the can shrinks away
 
     const target = smootherstep(motion.current.e, 0, 1)
@@ -332,23 +365,52 @@ function Can({
     const beat = motion.current.beat
     const tr = travelRef.current
 
-    // where an empty slot on the shelf is, in the 3D scene's units
-    const slotEls = motion.current.slots
-    const slotWorld = (i: number) => {
-      const el = slotEls[i]
-      if (!el) return null
-      const r = el.getBoundingClientRect()
-      return {
-        x: ((r.left + r.width / 2 - W / 2) / W) * vp.width,
-        y: -((r.top + r.height / 2 - H / 2) / H) * vp.height,
-        bottom: -((r.bottom - H / 2) / H) * vp.height,
-        s: r.height / (H * CAN_VIEWPORT_HEIGHT), // size relative to the hero can
-      }
+    // ---- the 3D cooler: fitted to an empty box on the page, so it scrolls up with the page ----
+    const rect = motion.current.anchor ? motion.current.anchor.getBoundingClientRect() : null
+    const coolerOn = motion.current.lineupVisible && !narrow && !!rect
+    const cg = coolerRef.current
+    cg.visible = coolerOn
+    let sC = 1
+    if (coolerOn && rect) {
+      const hWorld = (rect.height / H) * vp.height
+      const wWorld = (rect.width / W) * vp.width
+      sC = Math.min(hWorld / COOLER.Ho, wWorld / (COOLER.Wo + 0.14)) // fits the box, side panel included
+      const cx = ((rect.left + rect.width / 2 - W / 2) / W) * vp.width
+      const cy = -((rect.top + rect.height / 2 - H / 2) / H) * vp.height
+      cg.position.set(cx - COOLER_SHIFT * sC, cy, 0)
+      cg.rotation.y = COOLER_YAW
+      cg.scale.setScalar(sC)
+      cg.updateMatrixWorld(true)
     }
-    const lineupOn = L > 0.001 && !narrow && !!slotEls[activeIdx]
+    // where a can stands in the cooler, in the scene's units
+    const slotWorld = (i: number) => {
+      if (!coolerOn) return null
+      tmpV.set(SLOT_X[i], CAN_CY, CAN_Z)
+      cg.localToWorld(tmpV)
+      return { x: tmpV.x, y: tmpV.y, z: tmpV.z, s: canScaleInCooler * sC }
+    }
+    const lineupOn = L > 0.001 && coolerOn // the main can is on its way to / in the cooler
+
+    // which can the cursor is over: the 3D cans are found with a ray from the cursor
+    const api = coolerApi.current
+    let rayIdx = -1
+    let overGlass = false
+    if (coolerOn) {
+      ndc.set(mouse.current.x, mouse.current.y)
+      raycaster.setFromCamera(ndc, state.camera)
+      const hits = raycaster.intersectObjects(api.hits, false)
+      if (hits.length) rayIdx = hits[0].object.userData.i as number
+      overGlass = !!api.glassHit && raycaster.intersectObject(api.glassHit, false).length > 0
+    }
+    if (rayIdx !== motion.current.rayHover) {
+      motion.current.rayHover = rayIdx
+      motion.current.onRayHover?.(rayIdx >= 0 ? rayIdx : null)
+      document.documentElement.style.cursor = rayIdx >= 0 ? 'pointer' : ''
+    }
+    const effHover = motion.current.hover >= 0 ? motion.current.hover : motion.current.rayHover
 
     for (let i = 0; i < hoverLift.current.length; i++) {
-      hoverLift.current[i] = damp(hoverLift.current[i], motion.current.hover === i ? 1 : 0, 8, dt)
+      hoverLift.current[i] = damp(hoverLift.current[i], effHover === i ? 1 : 0, 8, dt)
     }
 
     // Main can, step 1: its pose in the hero / Ingredients. At p = 0 this is the identity,
@@ -360,31 +422,32 @@ function Can({
     let roll = narrow ? 0 : p * ING_TILT
     let z = 0
 
-    // Main can, step 2: on the shelf. It rises to hover above the row (q1) while the other cans
-    // arrive and leave its gap open, then drops into the gap (q2), turning to face you.
+    // Main can, step 2: it rises to hover in front of the cooler (q1) while the cooler scrolls up with the
+    // other cans already standing in it, then drops into its own spot on the shelf (q2).
     const slot = lineupOn ? slotWorld(activeIdx) : null
+    const landed = clamp01((L - 0.85) / 0.15)
     if (slot) {
       const q1 = easeInOut(clamp01(L / 0.4))
       const q2 = easeOutBack(clamp01((L - 0.5) / 0.4))
       x = lerp(x, 0, q1)
       y = lerp(y, HOVER_Y * VH, q1)
       s = lerp(s, HOVER_SCALE, q1)
-      yaw = lerp(yaw, HOVER_YAW, q1)
+      yaw = lerp(yaw, COOLER_YAW + HOVER_YAW, q1)
       roll = lerp(roll, 0, q1)
       z = lerp(z, HOVER_Z, q1)
       x = lerp(x, slot.x, q2)
       y = lerp(y, slot.y, q2)
       s = lerp(s, slot.s, q2)
-      yaw = lerp(yaw, 0, q2)
-      z = lerp(z, 0, q2)
-      y += hoverLift.current[activeIdx] * VH * LIFT * clamp01((L - 0.85) / 0.15) // lifts when hovered, once landed
+      yaw = lerp(yaw, COOLER_YAW, q2)
+      z = lerp(z, slot.z, q2)
+      y += hoverLift.current[activeIdx] * COOLER.Ho * sC * LIFT * landed // lifts when hovered, once landed
     }
     tr.position.set(x, y, z)
     tr.scale.setScalar(s)
     tr.rotation.y = yaw
     tr.rotation.z = roll
 
-    // the shadow under the main can sits just below it wherever it is; it fades out as the shelf takes over
+    // the shadow under the main can sits just below it wherever it is; it fades out as the cooler takes over
     const sg = shadowRef.current
     if (sg) {
       if (!shadowMats.current) {
@@ -409,57 +472,73 @@ function Can({
       setPoseLive(live)
     }
 
-    // the shadow under the whole shelf
-    const ss = shelfShadowRef.current
-    if (ss) {
-      if (!shelfShadowMats.current) {
-        const mats: THREE.Material[] = []
-        ss.traverse((o) => {
-          const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
-          if (m && m.map) mats.push(m)
-        })
-        if (mats.length) shelfShadowMats.current = mats
-      }
-      const base = lineupOn ? slotWorld(0) : null
-      if (base) ss.position.set(0, base.bottom - VH * 0.005, 0)
-      const o = SHADOW_OPACITY * 0.85 * easeInOut(clamp01(L * 4))
-      shelfShadowMats.current?.forEach((m) => {
-        m.opacity = o
+    // ---- cooler: light, glass, vapor, and the cans standing in it ----
+    if (coolerOn) {
+      // the cooler "switches on" as the main can starts its flight
+      lightLevel.current = damp(lightLevel.current, 0.2 + 0.8 * clamp01(L / 0.2), 4, dt)
+      const lv = lightLevel.current
+      api.leds.forEach((m) => m.color.copy(LED_COLOR).multiplyScalar(0.25 + 1.6 * lv))
+      api.glows.forEach((m) => {
+        m.opacity = 0.55 * lv
       })
-      ss.visible = lineupOn
-    }
-    if (lineupOn !== lineupLiveRef.current) {
-      lineupLiveRef.current = lineupOn
-      setLineupLive(lineupOn)
+      api.lights.forEach((l) => {
+        l.intensity = COLD_LIGHT * sC * sC * lv
+        l.distance = 2.2 * sC
+      })
+      if (api.sign) api.sign.opacity = 0.35 + 0.65 * lv
+
+      // frost thins out a little while the cursor is over the cooler
+      frostLevel.current = damp(frostLevel.current, overGlass ? FROST_HOVER : FROST, 3, dt)
+      if (api.frost) api.frost.opacity = frostLevel.current
+
+      // vapor sinks slowly and fades, three clouds out of step
+      api.mist.forEach((mesh) => {
+        const ud = mesh.userData as { x: number; y: number; phase: number }
+        const ph = reduceMotion.current ? 0.3 : (time / 12 + ud.phase) % 1
+        const a = ph < 0.22 ? ph / 0.22 : 1 - (ph - 0.22) / 0.78
+        mesh.position.y = ud.y - ph * 0.42
+        mesh.scale.setScalar(1 + 0.12 * ph)
+        ;(mesh.material as THREE.MeshBasicMaterial).opacity = 0.16 * Math.max(0, a)
+      })
+
+      // coloured light behind each can, light on the shelf, soft shadow. The main can's own spot stays
+      // dark until the can has landed in it.
+      for (let i = 0; i < FLAVORS.length; i++) {
+        const appear = (i === activeIdx ? landed : 1) * lv
+        const h = effHover < 0 ? 1 : i === effHover ? 1.25 : 0.5
+        const set = (mesh: THREE.Mesh | undefined, v: number) => {
+          if (mesh) (mesh.material as THREE.MeshBasicMaterial).opacity = v
+        }
+        set(api.backlights[i], 0.3 * appear * h)
+        set(api.pools[i], 0.55 * appear * h)
+        set(api.blobs[i], 0.6 * appear)
+      }
+    } else if (cg.visible === false) {
+      lightLevel.current = 0
     }
 
-    // the other three cans rise into their slots one after another; the main can's own gap stays open
-    let rank = 0
+    // The other cans stand in the cooler in their own fixed spots and ride up with it as it scrolls.
     for (let i = 0; i < clones.length; i++) {
       const g = cloneRefs.current[i]
       const gy = cloneYawRefs.current[i]
       if (!g || !gy) continue
-      const sw = lineupOn && i !== activeIdx ? slotWorld(i) : null
-      if (!sw) {
-        g.visible = false
-        continue
-      }
-      const arr = easeOutCubic(clamp01((L - 0.04 - 0.08 * rank) / 0.3))
-      rank++
-      g.visible = arr > 0.001
-      const idle = reduceMotion.current ? 0 : Math.sin(state.clock.elapsedTime * 0.9 + i * 1.7) * VH * 0.006
-      g.position.set(sw.x, sw.y - (1 - arr) * VH * 0.9 + idle * arr + hoverLift.current[i] * VH * LIFT, 0)
-      g.scale.setScalar(sw.s * lerp(0.92, 1, arr))
-      const toward = motion.current.hover === i ? mouse.current.x * 0.35 : 0
-      gy.rotation.y = damp(gy.rotation.y, FRONT_YAW + toward, 6, dt)
+      const show = coolerOn && i !== activeIdx
+      g.visible = show
+      if (!show) continue
+      const idle = reduceMotion.current ? 0 : Math.sin(time * 0.9 + i * 1.7) * 0.004
+      g.position.set(SLOT_X[i], CAN_CY + idle + hoverLift.current[i] * LIFT, CAN_Z)
+      g.scale.setScalar(canScaleInCooler)
+      const toward = effHover === i ? mouse.current.x * 0.25 : 0
+      gy.rotation.y = damp(gy.rotation.y, FRONT_YAW + toward, 5, dt)
     }
 
+    // the main can follows the cursor
     const t = tiltRef.current
     t.rotation.y = damp(t.rotation.y, mouse.current.x * 0.3, 4, dt)
     t.rotation.x = damp(t.rotation.x, -mouse.current.y * 0.12, 4, dt)
     // slow idle float so the scene is never fully still
     if (!reduceMotion.current) {
-      floatRef.current.position.y = Math.sin(state.clock.elapsedTime * 0.9) * VH * 0.006
+      floatRef.current.position.y = Math.sin(time * 0.9) * VH * 0.006
     }
 
     const d = drag.current
@@ -495,7 +574,7 @@ function Can({
 
   // Flavor change: the can spins and slides off one side, the wrapper is swapped while it is
   // off-screen, and it comes back in from the other side. dir = 1 is "next": exits left, enters right.
-  // If the page is already down in Ingredients the wrapper is just swapped.
+  // If it is `instant` (a can was picked in the cooler) the wrapper is just swapped.
   const prevFlavor = useRef(flavor)
   useEffect(() => {
     if (flavor === prevFlavor.current) return
@@ -563,26 +642,29 @@ function Can({
         </group>
       </group>
 
-      {/* the shelf cans (hidden until the Flavors section) */}
-      {clones.map((c, i) => (
-        <group
-          key={FLAVORS[i].id}
-          ref={(g) => {
-            cloneRefs.current[i] = g
-          }}
-          visible={false}
-        >
+      {/* the 3D cooler with the other cans standing in it (hidden until the cooler section is on screen) */}
+      <group ref={coolerRef} visible={false}>
+        <CoolerModel api={coolerApi.current} />
+        {clones.map((c, i) => (
           <group
+            key={FLAVORS[i].id}
             ref={(g) => {
-              cloneYawRefs.current[i] = g
+              cloneRefs.current[i] = g
             }}
+            visible={false}
           >
-            <group scale={scale}>
-              <primitive object={c} />
+            <group
+              ref={(g) => {
+                cloneYawRefs.current[i] = g
+              }}
+            >
+              <group scale={scale}>
+                <primitive object={c} />
+              </group>
             </group>
           </group>
-        </group>
-      ))}
+        ))}
+      </group>
 
       <ContactShadows
         ref={shadowRef}
@@ -595,23 +677,12 @@ function Can({
         frames={shadowLive || poseLive ? Infinity : 1}
         color="#000000"
       />
-      <ContactShadows
-        ref={shelfShadowRef}
-        position={[0, floorY, 0]}
-        opacity={SHADOW_OPACITY}
-        scale={VH * 2.6}
-        blur={3}
-        far={VH * 0.6}
-        resolution={512}
-        frames={lineupLive ? Infinity : 1}
-        color="#000000"
-      />
     </>
   )
 }
 
 // One full-screen canvas for the whole page, fixed to the viewport. The sections scroll past
-// underneath it and the cans are moved by scroll position (see `motion`).
+// underneath it and the cans and the cooler are moved by scroll position (see `motion`).
 export function NeonBoltCan({
   flavor,
   dir = 1,

@@ -1,5 +1,13 @@
-/* The Flavors shelf. The cans themselves are 3D (the full-screen canvas), drawn exactly over the
-   .lineup__slot buttons. A plain dark background; each flavor only brings its own glow. */
+/* The Flavors section. The cooler itself is 3D (see Cooler.tsx): it is fitted to the empty
+   .cooler-anchor box below, so it moves with the page. The title lines up with the cooler's left edge,
+   and the selector sits under it. */
+
+:root {
+    --cooler-w: min(72vw, 118svh);
+    /* the box the 3D cooler is fitted to */
+    --cooler-top: 16svh;
+    --cooler-h: 68svh;
+}
 
 .lineup {
     position: relative;
@@ -13,10 +21,11 @@
     overflow: hidden;
 }
 
+/* clear space above the cooler for the title, lined up with the cooler's left edge */
 .lineup__head {
     position: absolute;
-    left: 4vw;
-    top: clamp(5.5rem, 13vh, 8rem);
+    left: calc(50% - var(--cooler-w) / 2);
+    top: 4svh;
 }
 
 .lineup__eyebrow {
@@ -29,107 +38,154 @@
 }
 
 .lineup__title {
-    margin-top: 0.75rem;
+    margin-top: 0.6rem;
     font-family: var(--display, 'Anton'), sans-serif;
     font-weight: 400;
-    font-size: clamp(2.5rem, 6vw, 5.5rem);
-    line-height: 0.95;
-    letter-spacing: 0.01em;
+    font-size: clamp(1.8rem, 3.2vw, 2.8rem);
+    line-height: 1;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
 }
 
-/* four columns, no gap, so the line under each can joins into one shelf */
-.lineup__row {
-    position: absolute;
-    left: 8vw;
-    right: 8vw;
-    bottom: 13svh;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-}
-
-.lineup__col {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    transition: opacity 300ms ease;
-}
-
-/* while one can is hovered, the others (and their glow and text) dim */
-.lineup__row:has(.lineup__slot:hover) .lineup__col:not(:has(.lineup__slot:hover)) {
-    opacity: 0.45;
-}
-
-/* the light under and behind each can, in its own flavor colour */
-.lineup__glow {
+.cooler-anchor {
     position: absolute;
     left: 50%;
-    top: 40%;
-    width: 130%;
-    aspect-ratio: 1;
-    transform: translate(-50%, -50%);
+    top: var(--cooler-top);
+    width: var(--cooler-w);
+    height: var(--cooler-h);
+    transform: translateX(-50%);
     pointer-events: none;
 }
 
-/* the empty spot the 3D can is drawn over. Its bottom edge is the shelf. */
-.lineup__slot {
-    position: relative;
-    width: 100%;
-    height: 56svh;
-    border-bottom: 1px solid rgba(242, 240, 234, 0.25);
-    cursor: pointer;
-}
-
-.lineup__slot:focus-visible {
-    outline: 1px solid rgba(242, 240, 234, 0.5);
-    outline-offset: -1px;
-}
-
-.lineup__info {
+/* ---------- the selector under the cooler: flavor names, with the description of the chosen one ---------- */
+.lineup__selector {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--cooler-top) + var(--cooler-h) + 2.8svh);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.4rem;
-    margin-top: 1.1rem;
-    max-width: 15vw;
-    text-align: center;
-    pointer-events: none;
+    gap: 0.85rem;
+    padding: 0 4vw;
 }
 
-.lineup__name {
+.lineup__tabs {
+    display: flex;
+    gap: clamp(1.2rem, 3vw, 3rem);
+}
+
+.lineup__tab {
     position: relative;
+    padding: 0.35rem 0;
     font-family: var(--display, 'Anton'), sans-serif;
-    font-size: clamp(1.1rem, 1.6vw, 1.5rem);
-    letter-spacing: 0.06em;
+    font-size: clamp(0.95rem, 1.3vw, 1.2rem);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(242, 240, 234, 0.5);
+    cursor: pointer;
     transition: color 300ms ease;
 }
 
-.lineup__name::after {
+.lineup__tab::after {
     content: '';
     position: absolute;
     left: 0;
     right: 0;
-    bottom: -0.35rem;
+    bottom: -2px;
     height: 2px;
     background: var(--c);
     transform: scaleX(0);
     transition: transform 300ms ease;
 }
 
-.lineup__col[data-selected='true'] .lineup__name {
+.lineup__tab:hover {
+    color: rgba(242, 240, 234, 0.9);
+}
+
+.lineup__tab[data-selected='true'] {
     color: var(--c);
 }
 
-.lineup__col[data-selected='true'] .lineup__name::after {
+.lineup__tab[data-selected='true']::after {
     transform: scaleX(1);
 }
 
-.lineup__tag {
+.lineup__desc {
+    text-align: center;
     font-family: var(--sans, system-ui), sans-serif;
-    font-size: 0.75rem;
-    line-height: 1.45;
-    color: rgba(242, 240, 234, 0.55);
+    font-size: clamp(0.85rem, 1.1vw, 1rem);
+    color: rgba(242, 240, 234, 0.7);
+    animation: descIn 350ms ease;
+}
+
+@keyframes descIn {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lineup__desc {
+        animation: none;
+    }
+}
+
+/* ---------- phones: no 3D cooler yet, so a simple list instead ---------- */
+.lineup__fallback {
+    display: none;
+}
+
+@media (max-aspect-ratio: 1/1) {
+
+    .cooler-anchor,
+    .lineup__selector {
+        display: none;
+    }
+
+    .lineup__head {
+        left: 4vw;
+    }
+
+    .lineup__fallback {
+        position: absolute;
+        left: 4vw;
+        right: 4vw;
+        top: 30svh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.5rem;
+    }
+
+    .lineup__fallback button {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        text-align: left;
+        color: rgba(242, 240, 234, 0.7);
+    }
+
+    .lineup__fallback strong {
+        font-family: var(--display, 'Anton'), sans-serif;
+        font-weight: 400;
+        letter-spacing: 0.06em;
+        color: #f2f0ea;
+    }
+
+    .lineup__fallback button[data-selected='true'] strong {
+        color: var(--c);
+    }
+
+    .lineup__fallback span {
+        font-size: 0.8rem;
+        line-height: 1.45;
+    }
 }
 
 /* reduced motion: no pinning, everything is simply there */
@@ -137,28 +193,7 @@
     height: 100svh;
 }
 
-/* phones: the 3D cans are not shown yet, so only the names remain */
-@media (max-aspect-ratio: 1/1) {
-    .lineup__row {
-        grid-template-columns: repeat(2, 1fr);
-        row-gap: 2rem;
-    }
-
-    .lineup__slot {
-        height: 2rem;
-        border-bottom: 0;
-    }
-
-    .lineup__glow {
-        display: none;
-    }
-
-    .lineup__info {
-        max-width: 40vw;
-    }
-}
-
-/* nav: a solid bar in the section colour while it overlaps this section */
+/* nav: a solid bar while it overlaps this section */
 .on-lineup .hero .nav {
     background: #0b0b0b;
     border-bottom-color: transparent;

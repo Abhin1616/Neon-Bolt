@@ -1,0 +1,52 @@
+/* The two flavor arrows at the edges of the hero. Deliberately quiet: scrolling is the main control.
+   The canvas lets clicks through, so they are always clickable. */
+
+.flavor-arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    transform: translateY(-50%);
+    border: 1px solid rgba(242, 240, 234, 0.2);
+    border-radius: 50%;
+    color: rgba(242, 240, 234, 0.55);
+    cursor: pointer;
+    transition: background 300ms ease, border-color 300ms ease, color 300ms ease;
+}
+
+.flavor-arrow--prev {
+    left: clamp(0.75rem, 2.5vw, 2.5rem);
+}
+
+.flavor-arrow--next {
+    right: clamp(0.75rem, 2.5vw, 2.5rem);
+}
+
+.flavor-arrow svg {
+    transition: transform 300ms ease;
+}
+
+.flavor-arrow:hover,
+.flavor-arrow:focus-visible {
+    background: var(--accent, #C8F860);
+    border-color: var(--accent, #C8F860);
+    color: #0b0b0b;
+}
+
+.flavor-arrow--prev:hover svg {
+    transform: translateX(-2px);
+}
+
+.flavor-arrow--next:hover svg {
+    transform: translateX(2px);
+}
+
+@media (max-width: 700px) {
+    .flavor-arrow {
+        width: 2.3rem;
+        height: 2.3rem;
+    }
+}
