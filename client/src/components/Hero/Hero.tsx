@@ -9,6 +9,7 @@ import { FlavorLabel } from './FlavorLabel'
 import { FlavorArrows } from './FlavorArrows'
 import { Ingredients } from './Ingredients'
 import { Lineup } from './Lineup'
+import { Order } from './Order'
 import { Intro, introSeen, prefersReducedMotion } from './Intro'
 import { ScrollCue } from './ScrollCue'
 import { FLAVORS, MOTION } from './flavors'
@@ -23,8 +24,9 @@ const CSS_VAR = { bg: '--hero-bg', glow: '--glow', accent: '--accent', word: '--
 const pad = (n: number) => String(n).padStart(2, '0')
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
-// This component is the whole page: the intro, the hero, the Ingredients section, the Flavors cooler
-// and the one full-screen canvas that holds the cans and the 3D cooler. (It keeps the name Hero so App.tsx doesn't change.)
+// This component is the whole page: the intro, the hero, the Ingredients section, the Flavors cooler,
+// the Order section and the one full-screen canvas that holds the cans and the 3D cooler. (It keeps the name Hero
+// so App.tsx doesn't change.)
 //
 // There is one "active" flavor: the one the hero shows, the main can, and the page colours. Scrolling in the
 // hero, the arrows, and picking a can in the cooler all change it, so whatever you pick is what you see when
@@ -49,6 +51,7 @@ export function Hero() {
   const [active, setActive] = useState(0) // the flavor of the hero, the main can and the page colours
   const [dir, setDir] = useState(1) // 1 = next, -1 = previous
   const [instant, setInstant] = useState(false) // the flavor was picked in the cooler: swap the can without the slide
+  const [controlled, setControlled] = useState(false) // the visitor has taken over flavor selection with the arrows
 
   const shown = useRef(0)
   const busy = useRef(false)
@@ -146,7 +149,7 @@ export function Hero() {
     const lock = () => {
       if (locked) return
       setLocked(true)
-      tour = true // back at the top: a new visit to the hero starts a new tour
+      // Keep arrow control active after returning to the hero; the scroll tour only runs before the first arrow choice.
       lenis.scrollTo(0, { immediate: true, force: true })
       lenis.stop()
       root.style.overflow = 'hidden'
@@ -175,13 +178,15 @@ export function Hero() {
       })
     }
 
-    // scroll / swipe up or down. Up always goes back one flavor. Down goes to the next flavor on the tour,
-    // or leaves the hero once the visitor has taken control with the arrows.
+    // Before the visitor chooses with an arrow, vertical scrolling tours the flavors. Afterwards,
+    // scrolling down leaves the hero and scrolling up cannot change the selected flavor.
     const stepDir = (d: 1 | -1) => {
       if (!locked || busy.current || !canStep.current) return
-      if (d === 1 && !tour) {
-        const ing = document.getElementById('ingredients')
-        if (ing) leaveHero(ing)
+      if (!tour) {
+        if (d === 1) {
+          const ing = document.getElementById('ingredients')
+          if (ing) leaveHero(ing)
+        }
         return
       }
       const to = shown.current + d
@@ -206,6 +211,7 @@ export function Hero() {
     const switchFlavor = (d: 1 | -1) => {
       if (!locked || busy.current || !canStep.current) return
       tour = false
+      setControlled(true)
       const to = (shown.current + d + FLAVORS.length) % FLAVORS.length
       busy.current = true
       shown.current = to
@@ -285,10 +291,10 @@ export function Hero() {
       if (!a) return
       e.preventDefault()
       const id = a.getAttribute('href')!.slice(1)
-      if (id !== 'ingredients' && id !== 'flavors') return
+      if (id !== 'ingredients' && id !== 'flavors' && id !== 'order') return
       const to = sectionTarget(id)
       if (to == null) return
-      const duration = id === 'flavors' ? 2.4 : 1.6
+      const duration = id === 'order' ? 2.8 : id === 'flavors' ? 2.4 : 1.6
       if (locked) leaveHero(to, duration)
       else lenis.scrollTo(to, { duration, easing: easeInOutCubic })
     }
@@ -383,11 +389,12 @@ export function Hero() {
         </div>
 
         <FlavorArrows onSwitch={onSwitch} />
-        <ScrollCue flavorIndex={`${pad(active + 1)} / ${pad(FLAVORS.length)}`} />
+        <ScrollCue flavorIndex={`${pad(active + 1)} / ${pad(FLAVORS.length)}`} showScroll={!controlled} />
       </section>
 
       <Ingredients motion={motion} />
       <Lineup motion={motion} selected={active} onSelect={pickFlavor} />
+      <Order />
 
       <div className="ing-glow" />
       <NeonBoltCan flavor={flavor.id} dir={dir} play={play} instant={instant} motion={motion} onReady={onReady} />

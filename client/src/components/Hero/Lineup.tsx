@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { FLAVORS } from './flavors'
@@ -30,12 +30,9 @@ export function Lineup({
   const stageRef = useRef<HTMLDivElement>(null)
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
-  const [hovered, setHovered] = useState<number | null>(null) // a name in the selector is hovered
-  const [rayHovered, setRayHovered] = useState<number | null>(null) // a can in the cooler is under the cursor
 
   const hover = (i: number | null) => {
     motion.current.hover = i ?? -1
-    setHovered(i)
   }
 
   useLayoutEffect(() => {
@@ -44,8 +41,7 @@ export function Lineup({
     if (!root || !stage) return
     const html = document.documentElement
 
-    // the 3D scene tells the page which can is under the cursor, and when one is clicked
-    motion.current.onRayHover = setRayHovered
+    // the 3D scene tells the page when a can is clicked
     motion.current.onPick = (i) => onSelectRef.current(i)
 
     // the cooler is shown (with its cans) as soon as the section comes into view
@@ -62,7 +58,6 @@ export function Lineup({
     })
 
     const cleanup = () => {
-      motion.current.onRayHover = null
       motion.current.onPick = null
       motion.current.lineup = 0
       motion.current.lineupVisible = false
@@ -160,11 +155,13 @@ export function Lineup({
     }
   }, [motion])
 
-  const shown = hovered ?? rayHovered ?? selected
-
   return (
     <section ref={ref} id="flavors" className="lineup">
       <div ref={stageRef} className="lineup__stage">
+        {/* a faint wall light behind the cooler and a floor under it, so it does not float in pure black */}
+        <div className="lineup__halo" />
+        <div className="lineup__floor" />
+
         <div className="lineup__head">
           <span className="lineup__eyebrow">The lineup</span>
           <h2 className="lineup__title">{NUMBER_WORDS[FLAVORS.length] ?? FLAVORS.length} flavors</h2>
@@ -178,7 +175,7 @@ export function Lineup({
           }}
         />
 
-        {/* the selector under the cooler, with the description of the flavor attached to it */}
+        {/* flavor selection */}
         <div className="lineup__selector">
           <div className="lineup__tabs" role="tablist">
             {FLAVORS.map((f, i) => (
@@ -199,9 +196,6 @@ export function Lineup({
               </button>
             ))}
           </div>
-          <p className="lineup__desc" key={shown} style={{ '--c': FLAVORS[shown].accent } as CSSProperties}>
-            {FLAVORS[shown].tagline}
-          </p>
         </div>
 
         {/* phones: the 3D cooler is not shown yet, so a simple list instead */}

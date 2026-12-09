@@ -213,10 +213,10 @@ function drawSign(ctx: Ctx, w: number, h: number) {
   const size = Math.round(h * 0.62)
   ctx.font = `700 ${size}px Anton, Impact, sans-serif`
   ctx.textBaseline = 'middle'
-  const spacing = size * 0.4
+  const spacing = size * 0.14
   const widths = [...text].map((ch) => ctx.measureText(ch).width)
   const total = widths.reduce((a, b) => a + b, 0) + spacing * (text.length - 1)
-  let x = (w - total) / 2
+  const x = (w - total) / 2
   const draw = (blur: number, color: string, alpha: number) => {
     ctx.save()
     ctx.shadowColor = color
@@ -229,10 +229,8 @@ function drawSign(ctx: Ctx, w: number, h: number) {
     }
     ctx.restore()
   }
-  draw(36, 'rgba(100,210,255,0.9)', 0.5)
-  draw(14, 'rgba(160,230,255,0.9)', 0.8)
-  draw(0, 'rgba(0,0,0,0)', 1)
-  x = x // (position is fixed per call; kept for clarity)
+  draw(12, 'rgba(120,215,255,0.55)', 0.5) // a faint glow underneath
+  draw(0, 'rgba(0,0,0,0)', 1) // the letters themselves, sharp
 }
 
 function parseRgb(str: string) {
@@ -247,7 +245,8 @@ function parseRgb(str: string) {
 // ---------------------------------------------------------------------------------------------
 export function CoolerModel({ api }: { api: CoolerApi }) {
   const tex = useMemo(() => {
-    const sign = canvasTex(1024, 128, drawSign)
+    const sign = canvasTex(2048, 256, drawSign) // same shape as the sign plane (8:1), so the letters are not stretched
+    sign.anisotropy = 8
     return {
       frost: canvasTex(1024, 512, drawFrost),
       drops: canvasTex(1024, 512, drawDrops),
@@ -294,19 +293,19 @@ export function CoolerModel({ api }: { api: CoolerApi }) {
       floor: new THREE.MeshStandardMaterial({ color: '#04070a', metalness: 0.2, roughness: 0.9 }),
       back: new THREE.MeshStandardMaterial({ map: tex.ribs, metalness: 0.2, roughness: 0.85 }),
       shelf: new THREE.MeshPhysicalMaterial({
-        color: '#c4ecf7',
+        color: '#d3dfe2',
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.14,
         roughness: 0.08,
         metalness: 0,
         clearcoat: 1,
-        envMapIntensity: 1.8,
+        envMapIntensity: 1.2,
         depthWrite: false,
       }),
       shelfEdge: new THREE.MeshStandardMaterial({
-        color: '#aee9f5',
-        emissive: '#3fb2c9',
-        emissiveIntensity: 0.5,
+        color: '#b5c3c7',
+        emissive: '#285b63',
+        emissiveIntensity: 0.035,
         roughness: 0.2,
         metalness: 0,
       }),
@@ -318,7 +317,7 @@ export function CoolerModel({ api }: { api: CoolerApi }) {
         metalness: 0,
         clearcoat: 1,
         clearcoatRoughness: 0.05,
-        envMapIntensity: 2.5,
+        envMapIntensity: 1.35,
         depthWrite: false,
       }),
       led: new THREE.MeshBasicMaterial({ color: ledColor.clone().multiplyScalar(0.25) }),
@@ -339,8 +338,8 @@ export function CoolerModel({ api }: { api: CoolerApi }) {
         depthWrite: false,
       }),
       sign: new THREE.MeshBasicMaterial({ map: tex.sign, transparent: true, depthWrite: false, opacity: 0.35 }),
-      frost: new THREE.MeshBasicMaterial({ map: tex.frost, transparent: true, depthWrite: false, opacity: 0.26 }),
-      drops: new THREE.MeshBasicMaterial({ map: tex.drops, transparent: true, depthWrite: false, opacity: 0.75 }),
+      frost: new THREE.MeshBasicMaterial({ map: tex.frost, transparent: true, depthWrite: false, opacity: 0.2 }),
+      drops: new THREE.MeshBasicMaterial({ map: tex.drops, transparent: true, depthWrite: false, opacity: 0.48 }),
       sheen: new THREE.MeshBasicMaterial({ map: tex.sheen, transparent: true, depthWrite: false }),
       groundShadow: new THREE.MeshBasicMaterial({
         map: tex.soft,
@@ -447,10 +446,10 @@ export function CoolerModel({ api }: { api: CoolerApi }) {
         <boxGeometry args={[Ww - 0.06, 0.014, 0.014]} />
       </mesh>
       <mesh position={[-Ww / 2 + 0.022, yW, -0.04]} material={m.led}>
-        <boxGeometry args={[0.012, Hw - 0.06, 0.012]} />
+        <boxGeometry args={[0.008, Hw - 0.06, 0.008]} />
       </mesh>
       <mesh position={[Ww / 2 - 0.022, yW, -0.04]} material={m.led}>
-        <boxGeometry args={[0.012, Hw - 0.06, 0.012]} />
+        <boxGeometry args={[0.008, Hw - 0.06, 0.008]} />
       </mesh>
       <mesh position={[0, yCeil - 0.014 - 0.08, -0.028]} material={m.glowH} renderOrder={5}>
         <planeGeometry args={[Ww - 0.06, 0.16]} />
@@ -503,7 +502,7 @@ export function CoolerModel({ api }: { api: CoolerApi }) {
 
       {/* the header sign */}
       <mesh position={[0, Ho / 2 - COOLER.sign / 2, 0.003]} material={m.sign} renderOrder={6}>
-        <planeGeometry args={[Wo * 0.92, COOLER.sign * 0.72]} />
+        <planeGeometry args={[0.72, 0.09]} />
       </mesh>
 
       {/* each can: a glow behind it, coloured light and a soft shadow on the shelf, and a hit area for the cursor */}

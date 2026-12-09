@@ -35,8 +35,9 @@ const FRONT_YAW = 0 // radians. Rotate the can so the label front faces the came
 const DRAG_SENSITIVITY = 0.004 // radians per pixel dragged. Lower = slower spin
 const DRAG_FRICTION = 6 // how quickly the spin stops after release. Higher = stops sooner
 const DRAG_MAX_SPEED = 0.05 // cap on the fling speed
-const RIM_INTENSITY = 1.2 // coloured edge light that follows the flavor accent. Raise for a stronger glow
+const RIM_INTENSITY = 0.9 // coloured edge light that follows the flavor accent. Raise for a stronger glow
 const SHADOW_OPACITY = 0.75
+
 
 // Where the can ends up in the Ingredients section
 const ING_X = 0.26 // how far right of centre, as a fraction of the screen width. Keep in sync with .ing-glow in ingredients.css
@@ -55,7 +56,7 @@ const HOVER_SCALE = 0.8 // size while hovering
 const HOVER_YAW = 1.5 // radians: the can is turned sideways while it flies over
 const HOVER_Z = 1.2 // world units toward the camera, so it passes in front of the cooler
 const LIFT = 0.03 // how far a hovered can lifts, as a fraction of the cooler height
-const COLD_LIGHT = 1.4 // brightness of the cold LED light inside the cooler (raise for a stronger blue tint on the cans)
+const COLD_LIGHT = 0.28 // brightness of the cold LED light inside the cooler (raise for a stronger blue tint on the cans)
 const FROST = 0.26 // how strong the frost on the glass is (0 = none)
 const FROST_HOVER = 0.15 // frost while the cursor is over the cooler
 // ----------------------------------------------------------------------------
@@ -196,15 +197,15 @@ function Can({
     const labelMat = new THREE.MeshPhysicalMaterial({
       name: 'Label_final',
       metalness: 0.12,
-      roughness: 0.38,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.25,
+      roughness: 0.5,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.4,
     })
     const bodyMat = new THREE.MeshStandardMaterial({
       name: 'Body_final',
       color: '#c2c6cb',
       metalness: 1,
-      roughness: 0.42,
+      roughness: 0.52,
     })
     return { labelMat, bodyMat }
   }, [])
@@ -477,9 +478,9 @@ function Can({
       // the cooler "switches on" as the main can starts its flight
       lightLevel.current = damp(lightLevel.current, 0.2 + 0.8 * clamp01(L / 0.2), 4, dt)
       const lv = lightLevel.current
-      api.leds.forEach((m) => m.color.copy(LED_COLOR).multiplyScalar(0.25 + 1.6 * lv))
+      api.leds.forEach((m) => m.color.copy(LED_COLOR).multiplyScalar(0.2 + 0.5 * lv))
       api.glows.forEach((m) => {
-        m.opacity = 0.55 * lv
+        m.opacity = 0.045 * lv
       })
       api.lights.forEach((l) => {
         l.intensity = COLD_LIGHT * sC * sC * lv
@@ -509,8 +510,8 @@ function Can({
         const set = (mesh: THREE.Mesh | undefined, v: number) => {
           if (mesh) (mesh.material as THREE.MeshBasicMaterial).opacity = v
         }
-        set(api.backlights[i], 0.3 * appear * h)
-        set(api.pools[i], 0.55 * appear * h)
+        set(api.backlights[i], 0.12 * appear * h)
+        set(api.pools[i], 0.2 * appear * h)
         set(api.blobs[i], 0.6 * appear)
       }
     } else if (cg.visible === false) {
@@ -528,14 +529,15 @@ function Can({
       const idle = reduceMotion.current ? 0 : Math.sin(time * 0.9 + i * 1.7) * 0.004
       g.position.set(SLOT_X[i], CAN_CY + idle + hoverLift.current[i] * LIFT, CAN_Z)
       g.scale.setScalar(canScaleInCooler)
-      const toward = effHover === i ? mouse.current.x * 0.25 : 0
+      const toward = effHover === i ? mouse.current.x * 0.06 : 0
       gy.rotation.y = damp(gy.rotation.y, FRONT_YAW + toward, 5, dt)
     }
 
-    // the main can follows the cursor
+    // the main can follows the cursor (only a little once it stands in the cooler, so the label edges stay hidden)
+    const follow = lineupOn && landed > 0.5 ? 0.4 : 1
     const t = tiltRef.current
-    t.rotation.y = damp(t.rotation.y, mouse.current.x * 0.3, 4, dt)
-    t.rotation.x = damp(t.rotation.x, -mouse.current.y * 0.12, 4, dt)
+    t.rotation.y = damp(t.rotation.y, mouse.current.x * 0.2 * follow, 4, dt)
+    t.rotation.x = damp(t.rotation.x, -mouse.current.y * 0.12 * follow, 4, dt)
     // slow idle float so the scene is never fully still
     if (!reduceMotion.current) {
       floatRef.current.position.y = Math.sin(time * 0.9) * VH * 0.006
@@ -575,8 +577,9 @@ function Can({
   // Flavor change: the can spins and slides off one side, the wrapper is swapped while it is
   // off-screen, and it comes back in from the other side. dir = 1 is "next": exits left, enters right.
   // If it is `instant` (a can was picked in the cooler) the wrapper is just swapped.
+  // (a layout effect, so a picked can is swapped before the next frame is drawn: no one-frame flash)
   const prevFlavor = useRef(flavor)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (flavor === prevFlavor.current) return
     prevFlavor.current = flavor
     const d = dirRef.current >= 0 ? 1 : -1
@@ -712,7 +715,7 @@ export function NeonBoltCan({
       }}
     >
       {/* drops pixel ratio when fps falls under ~50, restores it when it recovers */}
-      <PerformanceMonitor onDecline={() => setDpr(Math.max(1, maxDpr * 0.75))} onIncline={() => setDpr(maxDpr)} />
+      <PerformanceMonitor onDecline={() => setDpr(Math.min(maxDpr, Math.max(1.25, maxDpr * 0.75)))} onIncline={() => setDpr(maxDpr)} />
 
       <Suspense fallback={null}>
         {/* Studio environment. Wide soft side strips make smooth gradients along the can */}

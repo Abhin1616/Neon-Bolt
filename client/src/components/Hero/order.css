@@ -1,0 +1,500 @@
+/* The Order section. It starts on the colour the cooler section's floor ends on, so there is no cut
+   between the two. It is a plain order table: the can, the name, the price, the quantity and the total, with
+   column headings, and a summary under it. The only colour is the can itself and the quantity you chose.
+   --accent (the page's current flavor colour) is only used for Place order. */
+
+.order {
+    --o-text: #f2f0ea;
+    --o-muted: rgba(242, 240, 234, 0.62);
+    --o-faint: rgba(242, 240, 234, 0.4);
+    --o-line: rgba(242, 240, 234, 0.16);
+    --o-bg: #0a0c0f;
+    /* height of one can in a row */
+    --canH: clamp(6rem, 7vw, 7rem);
+    /* Flavor info and quantity controls */
+    --cols: minmax(0, 1fr) 10rem;
+    --gap: clamp(0.75rem, 1.4vw, 1.35rem);
+    position: relative;
+    background: var(--o-bg);
+    color: var(--o-text);
+    padding: clamp(7rem, 13svh, 9rem) 4vw clamp(4rem, 8svh, 6rem);
+}
+
+/* ---------- heading ---------- */
+.order__head,
+.order__layout {
+    width: min(100%, 1560px);
+    margin-inline: auto;
+}
+
+.order__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem);
+    gap: clamp(2rem, 4vw, 4rem);
+    align-items: start;
+}
+
+.order__title {
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: clamp(2.2rem, 4.2vw, 3.8rem);
+    line-height: 1;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+}
+
+.order__terms {
+    margin-top: 0.9rem;
+    max-width: 56ch;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    color: var(--o-muted);
+}
+
+/* ---------- the table ---------- */
+.order__thead,
+.order__row {
+    display: grid;
+    grid-template-columns: var(--cols);
+    column-gap: var(--gap);
+    align-items: center;
+}
+
+.order__thead {
+    margin-top: clamp(2rem, 3vw, 3rem);
+    padding: 0 0 0.9rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
+    color: var(--o-faint);
+}
+
+.order__thead span:nth-child(2) {
+    justify-self: center;
+}
+
+.order__list {
+    min-width: 0;
+}
+
+.order__rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid var(--o-line);
+}
+
+.order__row {
+    --c: #c8f860;
+    position: relative;
+    padding: 0.9rem 0;
+}
+
+.order__rule {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 1px;
+    background: var(--o-line);
+}
+
+.order__product {
+    display: flex;
+    align-items: center;
+    gap: clamp(1.2rem, 2.4vw, 2.2rem);
+    min-width: 0;
+}
+
+/* the can: a still picture, nothing to drag. It leans a little, and straightens when you point at the row. */
+.order__can {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    width: calc(var(--canH) * 0.58);
+    height: var(--canH);
+    rotate: -5deg;
+    filter: drop-shadow(0 0.7rem 0.7rem rgba(0, 0, 0, 0.5));
+    transition: rotate 350ms ease, translate 350ms ease;
+}
+
+.order__row:hover .order__can {
+    rotate: 0deg;
+    translate: 0 -4px;
+}
+
+.order__can img {
+    display: block;
+    height: 100%;
+    width: auto;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* Until there are real can pictures, this crops the front panel out of the wrapper art and gives it a can's
+   silhouette and metal ends. --crop-x is where the panel sits across the wrapper (0% = left edge of the
+   image, 100% = right edge). If the crop is off, nudge this number. */
+.order__label {
+    --crop-x: 11%;
+    position: relative;
+    display: block;
+    height: 100%;
+    aspect-ratio: 1 / 2;
+    border-radius: 14% / 6%;
+    overflow: hidden;
+    background-color: #111;
+    background-repeat: no-repeat;
+    background-size: auto 100%;
+    background-position: var(--crop-x) 50%;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.order__label::before,
+.order__label::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    background: linear-gradient(to right, #8b9199, #e4e7ea 45%, #7a8088);
+}
+
+.order__label::before {
+    top: 0;
+    height: 5%;
+}
+
+.order__label::after {
+    bottom: 0;
+    height: 4%;
+}
+
+.order__name {
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: clamp(1.45rem, 1.8vw, 1.9rem);
+    line-height: 1;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.order__spec {
+    margin-top: 0.5rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
+    color: var(--o-faint);
+}
+
+.order__price {
+    justify-self: start;
+    text-align: left;
+    justify-content: flex-start;
+    width: fit-content;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 1rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.order__price {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    margin-top: 0.45rem;
+    font-size: 0.95rem;
+}
+
+.order__price small {
+    color: var(--o-faint);
+    font-size: 0.8rem;
+}
+
+.order__price s {
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--o-faint);
+    text-decoration-thickness: 1px;
+}
+
+/* ---------- quantity ---------- */
+.order__qty {
+    display: flex;
+    align-items: center;
+    justify-self: center;
+    gap: clamp(0.4rem, 0.8vw, 0.8rem);
+}
+
+.order__step {
+    position: relative;
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid rgba(242, 240, 234, 0.28);
+    border-radius: 50%;
+    color: var(--o-text);
+    touch-action: manipulation;
+    transition: border-color 250ms ease, color 250ms ease, transform 150ms ease;
+}
+
+.order__step::before,
+.order__step::after {
+    content: '';
+    position: absolute;
+    background: currentColor;
+}
+
+.order__step::before {
+    left: calc(50% - 0.4rem);
+    width: 0.8rem;
+    top: calc(50% - 0.75px);
+    height: 1.5px;
+}
+
+.order__step--plus::after {
+    top: calc(50% - 0.4rem);
+    height: 0.8rem;
+    left: calc(50% - 0.75px);
+    width: 1.5px;
+}
+
+.order__step:hover {
+    border-color: var(--c);
+    color: var(--c);
+}
+
+.order__step:active {
+    transform: scale(0.9);
+}
+
+.order__count {
+    min-width: 2.4ch;
+    text-align: center;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: 1.7rem;
+    line-height: 1;
+    color: var(--o-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.order__count.is-on {
+    color: var(--c);
+    animation: order-bump 280ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+/* ---------- utility links below the flavor list ---------- */
+.order__aside {
+    margin-top: 1.2rem;
+}
+
+.order__msg {
+    max-width: 34ch;
+    margin-top: 1rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--o-muted);
+}
+
+.order__tools {
+    display: flex;
+    gap: 1.8rem;
+    margin-top: 1rem;
+}
+
+.order__link {
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--o-muted);
+    text-decoration: underline;
+    text-decoration-color: rgba(242, 240, 234, 0.25);
+    text-underline-offset: 0.35em;
+    transition: color 250ms ease, text-decoration-color 250ms ease;
+}
+
+.order__link:hover:not(:disabled) {
+    color: var(--o-text);
+    text-decoration-color: currentColor;
+}
+
+.order__link:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.order__summary {
+    position: sticky;
+    top: 2rem;
+    padding: 1.35rem;
+    border: 1px solid var(--o-line);
+    background: #0e1114;
+}
+
+.order__summary-title {
+    margin-bottom: 1rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--o-muted);
+}
+
+.order__items {
+    list-style: none;
+    margin: 0 0 0.7rem;
+    padding: 0;
+    border-bottom: 1px solid var(--o-line);
+}
+
+.order__items li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid rgba(242, 240, 234, 0.08);
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.9rem;
+}
+
+.order__items li:last-child {
+    border-bottom: 0;
+}
+
+.order__items b {
+    color: var(--c, #c8f860);
+    font-weight: 700;
+}
+
+.order__items li>span:last-child {
+    font-variant-numeric: tabular-nums;
+}
+
+.order__sum div {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.35rem 0;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.order__sum dt {
+    color: var(--o-muted);
+}
+
+.order__total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-top: 0.7rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--o-text);
+}
+
+.order__total>span:first-child {
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.9rem;
+    color: var(--o-muted);
+}
+
+.order__amount {
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: clamp(2.2rem, 3vw, 2.8rem);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.order__place {
+    width: 100%;
+    margin-top: 1.3rem;
+    padding: 1rem 1.4rem;
+    border: 1px solid var(--accent, #c8f860);
+    border-radius: 999px;
+    background: var(--accent, #c8f860);
+    color: #0b0b0b;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition: transform 250ms ease, opacity 250ms ease, filter 250ms ease;
+}
+
+.order__place:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(0.94);
+}
+
+.order__place:disabled {
+    background: color-mix(in srgb, var(--accent, #c8f860) 22%, #0e1114);
+    border-color: color-mix(in srgb, var(--accent, #c8f860) 40%, #0e1114);
+    color: #d5d5cf;
+    cursor: not-allowed;
+}
+
+/* after "Place order" the quantities are locked until you start a new order */
+.order[data-placed='true'] .order__qty {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.order button:focus-visible {
+    outline: 2px solid var(--accent, #c8f860);
+    outline-offset: 3px;
+}
+
+@keyframes order-bump {
+    from {
+        transform: scale(1.35);
+    }
+
+    to {
+        transform: scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .order__count.is-on {
+        animation: none;
+    }
+}
+
+/* ---------- small screens ---------- */
+@media (max-width: 1000px) {
+    .order {
+        --canH: clamp(5.5rem, 20vw, 7rem);
+    }
+
+    .order__layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2rem;
+    }
+
+    .order__summary {
+        position: static;
+    }
+
+    .order__thead {
+        display: none;
+    }
+
+    .order__row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 1rem;
+        padding: 1.4rem 0;
+    }
+
+    .order__product {
+        grid-column: 1 / -1;
+    }
+
+    .order__price {
+        justify-self: start;
+    }
+
+    .order__qty {
+        grid-column: 2;
+        grid-row: 2;
+        justify-self: end;
+    }
+}
