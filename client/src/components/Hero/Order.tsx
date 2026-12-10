@@ -9,7 +9,8 @@ gsap.registerPlugin(ScrollTrigger)
 
 // ---- tune these ------------------------------------------------------------
 // Display only. The server decides the real prices and the real shipping (BULK_AT is also in the orders route).
-const BULK_AT = 4 // free shipping from this many cans
+const BULK_AT = 4 // bulk discount kicks in from this many cans of one flavor
+const BULK_PRICE = 249 // $2.49 per can when 4+ of same flavor
 const SHIPPING = 499 // cents, charged under BULK_AT cans
 const MAX_PER_FLAVOR = 4
 const MAX_CANS_PER_ORDER = 12
@@ -208,7 +209,8 @@ export function Order() {
   const flavorTotals: number[] = []
   for (let i = 0; i < FLAVORS.length; i++) {
     const p = products.get(FLAVORS[i].id)
-    const lineTotal = p ? Math.round(qty[i] * p.price * 100) : 0
+    const unitPriceCents = p ? (qty[i] >= BULK_AT ? BULK_PRICE : Math.round(p.price * 100)) : 0
+    const lineTotal = qty[i] * unitPriceCents
     flavorTotals[i] = lineTotal
     subtotal += lineTotal
   }
@@ -301,7 +303,11 @@ export function Order() {
                       <h3 className="order__name">{f.name}</h3>
                       <p className="order__spec">16 fl oz · 0g sugar</p>
                       <p className="order__price">
-                        <span>{p ? fmt(Math.round(p.price * 100)) : '—'}</span>
+                        <span>
+                          {p
+                            ? fmt(n >= BULK_AT ? BULK_PRICE : Math.round(p.price * 100))
+                            : '—'}
+                        </span>
                         <small>/ can</small>
                         {p && p.stock === 0 && <span className="order__out">Out of stock</span>}
                       </p>
