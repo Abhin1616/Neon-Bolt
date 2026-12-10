@@ -8,9 +8,9 @@ import './order.css'
 gsap.registerPlugin(ScrollTrigger)
 
 // ---- tune these ------------------------------------------------------------
-// Display prices only; real prices come from the backend per product.
-const BULK_AT = 4
-const SHIPPING = 499 // under BULK_AT cents. From BULK_AT cans up, shipping is free
+// Display only. The server decides the real prices and the real shipping (BULK_AT is also in the orders route).
+const BULK_AT = 4 // free shipping from this many cans
+const SHIPPING = 499 // cents, charged under BULK_AT cans
 const MAX_PER_FLAVOR = 4
 const MAX_CANS_PER_ORDER = 12
 const HOLD_DELAY = 420
@@ -124,35 +124,40 @@ interface ProductInfo {
   stock: number
 }
 
-// The order section: real backend integration.
+// The order section
 export function Order() {
   const rootRef = useRef<HTMLElement>(null)
   const [products, setProducts] = useState<Map<string, ProductInfo>>(new Map())
   const [qty, setQty] = useState<number[]>(() => FLAVORS.map(() => 0))
   const [ordering, setOrdering] = useState(false)
   const [orderError, setOrderError] = useState<string | null>(null)
-  const [placed, setPlaced] = useState<{ orderId: string; status: string } | null>(null)
 
   // Fetch real product data from the backend
   useEffect(() => {
-    api.getProducts().then((list: any[]) => {
-      const map = new Map<string, ProductInfo>()
-      for (const p of list) {
-        map.set(p.id, {
-          id: p.id,
-          name: p.name,
-          price: Number(p.price),
-          stock: p.stock,
-        })
-      }
-      setProducts(map)
-    })    .catch((err: unknown) => {
-      console.warn('Could not fetch products from backend:', err)
-    })
+    api
+      .getProducts()
+      .then((list: any[]) => {
+        const map = new Map<string, ProductInfo>()
+        for (const p of list) {
+          map.set(p.id, {
+            id: p.id,
+            name: p.name,
+            price: Number(p.price),
+            stock: p.stock,
+          })
+        }
+        setProducts(map)
+      })
+      .catch((err: unknown) => {
+        console.warn('Could not fetch products from backend:', err)
+      })
   }, [])
 
+  // prices are only known once the backend has answered
+  const ready = products.size > 0
+
   const change = (i: number, d: number) => {
-    if (placed || ordering) return
+    if (ordering) return
     setQty((q) => {
       const next = Math.max(0, Math.min(MAX_PER_FLAVOR, q[i] + d))
       if (next === q[i]) return q
@@ -163,36 +168,30 @@ export function Order() {
   }
 
   const clear = () => {
-    setPlaced(null)
     setOrderError(null)
     setQty(FLAVORS.map(() => 0))
   }
 
   const place = async () => {
-    if (ordering || placed) return
-    setOrdering(true)
-    setOrderError(null)
+    if (ordering || !ready) return
 
     const items = qty
       .map((q, i) => ({ productId: FLAVORS[i].id, quantity: q }))
       .filter((item) => item.quantity > 0)
+    if (items.length === 0) return
 
-    if (items.length === 0) {
-      setOrdering(false)
-      return
-    }
-
-    // Client-side caps check (backend enforces too)
+    // Client-side caps check (the backend enforces it too)
     const totalCans = items.reduce((sum, item) => sum + item.quantity, 0)
     if (totalCans > MAX_CANS_PER_ORDER) {
       setOrderError(`Maximum ${MAX_CANS_PER_ORDER} cans per order.`)
-      setOrdering(false)
       return
     }
 
+    setOrdering(true)
+    setOrderError(null)
     try {
       const result = await api.createCheckout({ items })
-      // Redirect to Stripe Checkout
+      // On to Stripe Checkout
       window.location.href = result.checkoutUrl
     } catch (err: any) {
       setOrderError(err.message || 'Failed to start checkout. Please try again.')
@@ -202,12 +201,12 @@ export function Order() {
 
   const cans = qty.reduce((a, b) => a + b, 0)
 
-  // Calculate totals from backend prices
+  // Totals from the backend prices
   let subtotal = 0
   const flavorTotals: number[] = []
   for (let i = 0; i < FLAVORS.length; i++) {
     const p = products.get(FLAVORS[i].id)
-    const lineTotal = p ? qty[i] * p.price * 100 : qty[i] * 299 // fallback to 299¢
+    const lineTotal = p ? Math.round(qty[i] * p.price * 100) : 0
     flavorTotals[i] = lineTotal
     subtotal += lineTotal
   }
@@ -260,16 +259,21 @@ export function Order() {
 
   const nice = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 
+  const message =
+    cans === 0
+      ? 'Add a flavor to get started.'
+      : cans < BULK_AT
+        ? `Add ${BULK_AT - cans} more for free shipping.`
+        : 'Free shipping applied.'
+
   return (
-    <section ref={rootRef} id="order" className="order" data-placed={placed ? 'true' : 'false'}>
+    <section ref={rootRef} id="order" className="order">
       <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
-  Any mix of flavors. Max {MAX_CANS_PER_ORDER} cans per order, max {MAX_PER_FLAVOR} of any single flavor.
-</p>
-        {orderError && (
-          <p className="order__error">{orderError}</p>
-        )}
+          Mix any flavors. Up to {MAX_PER_FLAVOR} of each, {MAX_CANS_PER_ORDER} per order.
+        </p>
+        {orderError && <p className="order__error">{orderError}</p>}
       </div>
 
       <div className="order__layout">
@@ -291,7 +295,8 @@ export function Order() {
                       <h3 className="order__name">{f.name}</h3>
                       <p className="order__spec">16 fl oz · 0g sugar</p>
                       <p className="order__price">
-                        <span>{fmt(p ? Math.round(p.price * 100) : 299)}</span><small>/ can</small>
+                        <span>{p ? fmt(Math.round(p.price * 100)) : '—'}</span>
+                        <small>/ can</small>
                         {p && p.stock === 0 && <span className="order__out">Out of stock</span>}
                       </p>
                     </div>
@@ -301,61 +306,70 @@ export function Order() {
                       kind="minus"
                       label={'Remove one ' + nice(f.name)}
                       onStep={() => change(i, -1)}
-                      disabled={n === 0 || (p && p.stock === 0)}
+                      disabled={n === 0 || !p || p.stock === 0}
                     />
-                    <span key={n} className={'order__count' + (n > 0 ? ' is-on' : '')} aria-live="polite">{n}</span>
+                    <span key={n} className={'order__count' + (n > 0 ? ' is-on' : '')} aria-live="polite">
+                      {n}
+                    </span>
                     <Step
                       kind="plus"
                       label={'Add one ' + nice(f.name)}
                       onStep={() => change(i, 1)}
-                      disabled={n >= MAX_PER_FLAVOR || (p && p.stock <= n)}
+                      disabled={n >= MAX_PER_FLAVOR || !p || p.stock <= n}
                     />
                   </div>
                 </li>
               )
             })}
           </ul>
-          {(cans > 0 || placed) && (
+          {cans > 0 && (
             <div className="order__aside">
-              <button type="button" className="order__link" onClick={clear}>Clear order</button>
+              <button type="button" className="order__link" onClick={clear}>
+                Clear order
+              </button>
             </div>
           )}
         </div>
         <aside className="order__summary" aria-label="Order summary">
           <h3 className="order__summary-title">Your order</h3>
           <ul className="order__items">
-            {FLAVORS.map((f, i) => qty[i] > 0 ? (
-              <li key={f.id} style={{ '--c': f.accent } as CSSProperties}>
-                <span><b>{qty[i]} ×</b> {f.name}</span>
-                <Money cents={flavorTotals[i]} />
-              </li>
-            ) : null)}
+            {FLAVORS.map((f, i) =>
+              qty[i] > 0 ? (
+                <li key={f.id} style={{ '--c': f.accent } as CSSProperties}>
+                  <span>
+                    <b>{qty[i]} ×</b> {f.name}
+                  </span>
+                  <Money cents={flavorTotals[i]} />
+                </li>
+              ) : null,
+            )}
           </ul>
           <dl className="order__sum">
-            <div><dt>Cans</dt><dd>{cans}</dd></div>
-            <div><dt>Subtotal</dt><dd><Money cents={subtotal} /></dd></div>
-            <div><dt>Shipping</dt><dd>{cans === 0 ? '—' : shipping === 0 ? 'Free' : fmt(shipping)}</dd></div>
+            <div>
+              <dt>Cans</dt>
+              <dd>{cans}</dd>
+            </div>
+            <div>
+              <dt>Subtotal</dt>
+              <dd>
+                <Money cents={subtotal} />
+              </dd>
+            </div>
+            <div>
+              <dt>Shipping</dt>
+              <dd>{cans === 0 ? '—' : shipping === 0 ? 'Free' : fmt(shipping)}</dd>
+            </div>
           </dl>
-          <div className="order__total"><span>Total</span><Money cents={total} className="order__amount" /></div>
+          <div className="order__total">
+            <span>Total</span>
+            <Money cents={total} className="order__amount" />
+          </div>
           <p className="order__msg" aria-live="polite">
-            {placed
-              ? `Order ${placed.orderId} created. Status: ${placed.status}. Redirecting to payment…`
-              : cans === 0
-              ? 'Add a flavor to get started.'
-              : 'Ready to checkout. Prices are calculated by the server.'}
+            {message}
           </p>
-          {placed ? (
-            <button type="button" className="order__place" onClick={clear}>Start a new order</button>
-          ) : (
-            <button
-              type="button"
-              className="order__place"
-              disabled={cans === 0 || ordering}
-              onClick={place}
-            >
-              {ordering ? 'Creating order…' : 'Place order'}
-            </button>
-          )}
+          <button type="button" className="order__place" disabled={cans === 0 || ordering || !ready} onClick={place}>
+            {ordering ? 'Redirecting to payment…' : 'Checkout'}
+          </button>
         </aside>
       </div>
     </section>

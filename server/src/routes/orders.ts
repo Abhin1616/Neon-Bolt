@@ -15,6 +15,10 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
+// Shipping rule. Keep BULK_AT in sync with BULK_AT in Order.tsx (the page only displays it, this decides it).
+const BULK_AT = 4; // free shipping from this many cans
+const SHIPPING_CENTS = 499; // charged when the order has fewer cans than BULK_AT
+
 // In-memory store for processed webhook event IDs (idempotency)
 // In production, use Redis or a database table
 const processedWebhookEvents = new Set<string>();
@@ -62,7 +66,7 @@ router.get("/:id", sessionMiddleware, async (req: Request, res: Response) => {
   res.json(order);
 });
 
-// POST /api/checkout - create pending order + Stripe Checkout Session (idempotent)
+// POST /api/checkout - create pending order + Stripe Checkout Session
 router.post(
   "/checkout",
   sessionMiddleware,
@@ -151,7 +155,7 @@ router.post(
     }
 
     // Check per-flavor caps
-    for (const [productId, count] of flavorCounts.entries()) {
+    for (const [, count] of flavorCounts.entries()) {
       if (count > MAX_CANS_PER_FLAVOR) {
         res.status(400).json({
           error: "Too many of one flavor",
@@ -161,7 +165,11 @@ router.post(
       }
     }
 
-    // Idempotency: check if there's already a pending order with a Stripe session for this session
+    // Shipping is decided here, on the server, from the number of cans.
+    const shippingCents = totalCans >= BULK_AT ? 0 : SHIPPING_CENTS;
+
+    // If this visitor already has an unpaid checkout open, close it and start a fresh one.
+    // (The cart may have changed since, so the old session must not be reused.)
     const existingOrder = await prisma.order.findFirst({
       where: {
         userId: sessionId,
@@ -172,24 +180,24 @@ router.post(
     });
 
     if (existingOrder?.stripeSessionId) {
-      // Retrieve existing Stripe session to get the URL
-      const existingSession = await stripe.checkout.sessions.retrieve(
-        existingOrder.stripeSessionId!
-      );
-      res.json({
-        orderId: existingOrder.id,
-        checkoutUrl: existingSession.url!,
-        status: existingOrder.status,
-        message: "Existing checkout session found",
+      try {
+        const old = await stripe.checkout.sessions.retrieve(existingOrder.stripeSessionId);
+        if (old.status === "open") await stripe.checkout.sessions.expire(old.id);
+      } catch (err) {
+        console.warn("Could not expire the old checkout session:", err);
+      }
+      // only if it is still pending: a payment that just went through must stay paid
+      await prisma.order.updateMany({
+        where: { id: existingOrder.id, status: "pending" },
+        data: { status: "cancelled" },
       });
-      return;
     }
 
     // Create the order (pending)
     const order = await prisma.order.create({
       data: {
         userId: sessionId,
-        total: serverTotal,
+        total: serverTotal + shippingCents / 100,
         status: "pending",
         orderItems: {
           create: items.map((item) => ({
@@ -210,6 +218,15 @@ router.post(
     const checkoutSession = await stripe.checkout.sessions.create({
       line_items: lineItems,
       mode: "payment",
+      shipping_options: [
+        {
+          shipping_rate_data: {
+            type: "fixed_amount",
+            fixed_amount: { amount: shippingCents, currency: "usd" },
+            display_name: shippingCents === 0 ? "Free shipping" : "Standard shipping",
+          },
+        },
+      ],
       success_url: `${FRONTEND_URL}/order-success?orderId=${order.id}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${FRONTEND_URL}/order-cancel?orderId=${order.id}`,
       metadata: {
@@ -223,8 +240,6 @@ router.post(
       where: { id: order.id },
       data: { stripeSessionId: checkoutSession.id },
     });
-
-    // Order count is derived from the database for rate limiting (durable)
 
     res.status(201).json({
       orderId: order.id,
@@ -277,10 +292,24 @@ router.post(
           const orderId = session.metadata?.orderId;
 
           if (orderId) {
-            await prisma.order.update({
-              where: { id: orderId },
+            // Flip to paid only if it was not paid yet. count is 0 when Stripe resends the event,
+            // so the stock is reduced exactly once.
+            const flipped = await prisma.order.updateMany({
+              where: { id: orderId, status: { not: "paid" } },
               data: { status: "paid" },
             });
+
+            if (flipped.count > 0) {
+              const paidItems = await prisma.orderItem.findMany({ where: { orderId } });
+              await prisma.$transaction(
+                paidItems.map((it) =>
+                  prisma.product.update({
+                    where: { id: it.productId },
+                    data: { stock: { decrement: it.quantity } },
+                  })
+                )
+              );
+            }
           }
           break;
         }
@@ -290,8 +319,9 @@ router.post(
           const orderId = session.metadata?.orderId;
 
           if (orderId) {
-            await prisma.order.update({
-              where: { id: orderId },
+            // never overwrite a paid order
+            await prisma.order.updateMany({
+              where: { id: orderId, status: "pending" },
               data: { status: "cancelled" },
             });
           }
