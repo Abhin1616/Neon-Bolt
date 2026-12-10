@@ -9,10 +9,10 @@ gsap.registerPlugin(ScrollTrigger)
 
 // ---- tune these ------------------------------------------------------------
 // Display prices only; real prices come from the backend per product.
-const BULK_AT = 12
+const BULK_AT = 4
 const SHIPPING = 499 // under BULK_AT cents. From BULK_AT cans up, shipping is free
-const MAX_PER_FLAVOR = 50
-const MAX_CANS_PER_ORDER = 50
+const MAX_PER_FLAVOR = 4
+const MAX_CANS_PER_ORDER = 12
 const HOLD_DELAY = 420
 const HOLD_EVERY = 75
 const REVEAL_STAGGER = 0.1
