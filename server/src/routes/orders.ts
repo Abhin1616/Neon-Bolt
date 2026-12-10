@@ -1,9 +1,9 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import express from "express";
 import { PrismaClient } from "@prisma/client";
 import Stripe from "stripe";
 import { createOrderSchema, MAX_CANS_PER_ORDER, MAX_CANS_PER_FLAVOR } from "../middleware/orderCaps";
-import { orderRateLimitMiddleware, checkoutRateLimitMiddleware, incrementOrderCount } from "../middleware/rateLimit";
+import { orderRateLimitMiddleware, checkoutRateLimitMiddleware } from "../middleware/rateLimit";
 import { sessionMiddleware } from "../middleware/session";
 
 const router = Router();
@@ -67,7 +67,9 @@ router.post(
   "/checkout",
   sessionMiddleware,
   checkoutRateLimitMiddleware,
-  orderRateLimitMiddleware,
+  async (req: Request, res: Response, next: NextFunction) => {
+    await orderRateLimitMiddleware(req, res, next);
+  },
   async (req: Request, res: Response) => {
     const sessionId = req.sessionId;
     if (!sessionId) {
@@ -222,8 +224,7 @@ router.post(
       data: { stripeSessionId: checkoutSession.id },
     });
 
-    // Increment order count for rate limiting
-    incrementOrderCount(sessionId);
+    // Order count is derived from the database for rate limiting (durable)
 
     res.status(201).json({
       orderId: order.id,

@@ -40,26 +40,40 @@ const FLAVORS = [
 async function main() {
   console.log("Seeding products...");
   for (const flavor of FLAVORS) {
-    await prisma.product.upsert({
+    // Check if product already exists by flavor
+    const existing = await prisma.product.findFirst({
       where: { flavor: flavor.flavor },
-      update: {
-        name: flavor.name,
-        description: flavor.description,
-        price: flavor.price,
-        imageUrl: flavor.imageUrl,
-        stock: flavor.stock,
-        isActive: true,
-      },
-      create: {
-        name: flavor.name,
-        description: flavor.description,
-        price: flavor.price,
-        imageUrl: flavor.imageUrl,
-        flavor: flavor.flavor,
-        stock: flavor.stock,
-        isActive: true,
-      },
     });
+
+    if (existing) {
+      // Update existing product
+      await prisma.product.update({
+        where: { id: existing.id },
+        data: {
+          name: flavor.name,
+          description: flavor.description,
+          price: flavor.price,
+          imageUrl: flavor.imageUrl,
+          stock: flavor.stock,
+          isActive: true,
+        },
+      });
+      console.log(`Updated: ${flavor.name}`);
+    } else {
+      // Create new product
+      await prisma.product.create({
+        data: {
+          name: flavor.name,
+          description: flavor.description,
+          price: flavor.price,
+          imageUrl: flavor.imageUrl,
+          flavor: flavor.flavor,
+          stock: flavor.stock,
+          isActive: true,
+        },
+      });
+      console.log(`Created: ${flavor.name}`);
+    }
   }
   console.log("Seed complete.");
 }
