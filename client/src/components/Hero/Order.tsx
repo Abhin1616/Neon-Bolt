@@ -131,25 +131,27 @@ export function Order() {
   const [qty, setQty] = useState<number[]>(() => FLAVORS.map(() => 0))
   const [ordering, setOrdering] = useState(false)
   const [orderError, setOrderError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState(false)
 
-  // Fetch real product data from the backend
+  // Fetch real product data from the backend.
+  // Each product is stored twice: under its database id and under a slug of its name ("Blue Razz" -> "blue-razz"),
+  // so the page finds it whether or not the database ids match the flavor ids in flavors.ts.
   useEffect(() => {
+    const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
     api
       .getProducts()
       .then((list: any[]) => {
         const map = new Map<string, ProductInfo>()
         for (const p of list) {
-          map.set(p.id, {
-            id: p.id,
-            name: p.name,
-            price: Number(p.price),
-            stock: p.stock,
-          })
+          const info: ProductInfo = { id: p.id, name: p.name, price: Number(p.price), stock: p.stock }
+          map.set(String(p.id), info)
+          if (p.name) map.set(slug(String(p.name)), info)
         }
         setProducts(map)
       })
       .catch((err: unknown) => {
         console.warn('Could not fetch products from backend:', err)
+        setLoadError(true)
       })
   }, [])
 
@@ -176,7 +178,7 @@ export function Order() {
     if (ordering || !ready) return
 
     const items = qty
-      .map((q, i) => ({ productId: FLAVORS[i].id, quantity: q }))
+      .map((q, i) => ({ productId: products.get(FLAVORS[i].id)?.id ?? FLAVORS[i].id, quantity: q }))
       .filter((item) => item.quantity > 0)
     if (items.length === 0) return
 
@@ -274,6 +276,10 @@ export function Order() {
           Mix any flavors. Up to {MAX_PER_FLAVOR} of each, {MAX_CANS_PER_ORDER} per order.
         </p>
         {orderError && <p className="order__error">{orderError}</p>}
+        {loadError && <p className="order__error">Could not load prices. Refresh the page.</p>}
+        {!loadError && products.size > 0 && FLAVORS.some((f) => !products.get(f.id)) && (
+          <p className="order__error">Some flavors could not be matched to the store. Check the product names.</p>
+        )}
       </div>
 
       <div className="order__layout">
