@@ -2,44 +2,25 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { FLAVORS } from './flavors'
+import { api } from '../../api'
 import './order.css'
 
 gsap.registerPlugin(ScrollTrigger)
 
 // ---- tune these ------------------------------------------------------------
-// Prices are in cents, so the numbers carry straight into the database later.
-const UNIT = 299 // price of one can
-const BULK = 249 // price of one can once the order has BULK_AT cans or more
+// Display prices only; real prices come from the backend per product.
 const BULK_AT = 12
-const SHIPPING = 499 // under BULK_AT cans. From BULK_AT cans up, shipping is free
-const MAX_PER_FLAVOR = 99
-const HOLD_DELAY = 420 // ms you hold + or - before it starts repeating
-const HOLD_EVERY = 75 // ms between repeats while holding
-const REVEAL_STAGGER = 0.1 // seconds between one row appearing and the next
+const SHIPPING = 499 // under BULK_AT cents. From BULK_AT cans up, shipping is free
+const MAX_PER_FLAVOR = 5
+const MAX_CANS_PER_ORDER = 10
+const HOLD_DELAY = 420
+const HOLD_EVERY = 75
+const REVEAL_STAGGER = 0.1
 // ----------------------------------------------------------------------------
 
-// Where the can pictures are looked for, in this order (public/cans/classic.png, then public/wrappers/can-classic.png).
-// If neither exists the row shows the front of the wrapper art in a can shape instead.
 const canSources = (id: string) => [`/cans/${id}.png`, `/wrappers/can-${id}.png`]
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
-const unitPrice = (n: number) => (n >= BULK_AT ? BULK : UNIT)
-const shippingFor = (n: number) => (n === 0 || n >= BULK_AT ? 0 : SHIPPING)
-const totalFor = (n: number) => n * unitPrice(n) + shippingFor(n)
-const nice = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
-const canWord = (n: number) => (n === 1 ? 'can' : 'cans')
-
-// the line under the table that tells you what the next few cans do to the price
-function nudge(n: number): string {
-  if (n === 0) return 'Add a flavor to get started.'
-  if (n >= BULK_AT) return `Bulk price applied: ${fmt(BULK)} per can, and shipping is free.`
-  const more = BULK_AT - n
-  const now = totalFor(n)
-  const at = totalFor(BULK_AT)
-  // from 9 cans up, 12 cans actually cost less than where you are now
-  if (now > at) return `Add ${more} more ${canWord(more)} and the total drops by ${fmt(now - at)}.`
-  return `Add ${more} more ${canWord(more)} for ${fmt(BULK)} per can and free shipping.`
-}
 
 // A price that counts up or down to its new value instead of jumping
 function Money({ cents, className }: { cents: number; className?: string }) {
@@ -75,8 +56,8 @@ function Money({ cents, className }: { cents: number; className?: string }) {
   return <span ref={ref} className={className} />
 }
 
-// The round + and - buttons. A press steps once; holding keeps stepping.
-function Step({ kind, label, onStep }: { kind: 'plus' | 'minus'; label: string; onStep: () => void }) {
+// The round + and - buttons.
+function Step({ kind, label, onStep, disabled }: { kind: 'plus' | 'minus'; label: string; onStep: () => void; disabled?: boolean }) {
   const timers = useRef<{ t?: number; i?: number }>({})
   const stop = useCallback(() => {
     window.clearTimeout(timers.current.t)
@@ -88,8 +69,9 @@ function Step({ kind, label, onStep }: { kind: 'plus' | 'minus'; label: string; 
       type="button"
       className={`order__step order__step--${kind}`}
       aria-label={label}
+      disabled={disabled}
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (e.button !== 0 || disabled) return
         onStep()
         stop()
         window.addEventListener('pointerup', stop, { once: true })
@@ -99,7 +81,6 @@ function Step({ kind, label, onStep }: { kind: 'plus' | 'minus'; label: string; 
       }}
       onPointerLeave={stop}
       onPointerCancel={stop}
-      // pointer presses already stepped on pointerdown; a click with no pointer is the keyboard
       onClick={(e) => {
         if (e.detail === 0) onStep()
       }}
@@ -107,10 +88,8 @@ function Step({ kind, label, onStep }: { kind: 'plus' | 'minus'; label: string; 
   )
 }
 
-// The can: a still picture, nothing to drag. It leans a little and straightens when you point at the row,
-// and it hops whenever you add one.
 function Thumb({ id, wrapper, n }: { id: string; wrapper: string; n: number }) {
-  const [k, setK] = useState(0) // which of the possible picture files we are trying
+  const [k, setK] = useState(0)
   const srcs = canSources(id)
   const ref = useRef<HTMLSpanElement>(null)
   const prev = useRef(n)
@@ -137,15 +116,43 @@ function Thumb({ id, wrapper, n }: { id: string; wrapper: string; n: number }) {
   )
 }
 
-// The order section: a plain order table (can, name, price, quantity, total) and a summary under it. Any mix of
-// flavors and any quantity works. "Place order" is a demo until the back end exists.
+// Product info fetched from the backend
+interface ProductInfo {
+  id: string
+  name: string
+  price: number // in dollars
+  stock: number
+}
+
+// The order section: real backend integration.
 export function Order() {
   const rootRef = useRef<HTMLElement>(null)
+  const [products, setProducts] = useState<Map<string, ProductInfo>>(new Map())
   const [qty, setQty] = useState<number[]>(() => FLAVORS.map(() => 0))
-  const [placed, setPlaced] = useState<string | null>(null) // the demo order number once "Place order" is pressed
+  const [ordering, setOrdering] = useState(false)
+  const [orderError, setOrderError] = useState<string | null>(null)
+  const [placed, setPlaced] = useState<{ orderId: string; status: string } | null>(null)
+
+  // Fetch real product data from the backend
+  useEffect(() => {
+    api.getProducts().then((list: any[]) => {
+      const map = new Map<string, ProductInfo>()
+      for (const p of list) {
+        map.set(p.id, {
+          id: p.id,
+          name: p.name,
+          price: Number(p.price),
+          stock: p.stock,
+        })
+      }
+      setProducts(map)
+    })    .catch((err: unknown) => {
+      console.warn('Could not fetch products from backend:', err)
+    })
+  }, [])
 
   const change = (i: number, d: number) => {
-    if (placed) return
+    if (placed || ordering) return
     setQty((q) => {
       const next = Math.max(0, Math.min(MAX_PER_FLAVOR, q[i] + d))
       if (next === q[i]) return q
@@ -154,20 +161,60 @@ export function Order() {
       return copy
     })
   }
+
   const clear = () => {
     setPlaced(null)
+    setOrderError(null)
     setQty(FLAVORS.map(() => 0))
   }
-  const place = () => setPlaced('NB-' + Math.random().toString(36).slice(2, 8).toUpperCase())
+
+  const place = async () => {
+    if (ordering || placed) return
+    setOrdering(true)
+    setOrderError(null)
+
+    const items = qty
+      .map((q, i) => ({ productId: FLAVORS[i].id, quantity: q }))
+      .filter((item) => item.quantity > 0)
+
+    if (items.length === 0) {
+      setOrdering(false)
+      return
+    }
+
+    // Client-side caps check (backend enforces too)
+    const totalCans = items.reduce((sum, item) => sum + item.quantity, 0)
+    if (totalCans > MAX_CANS_PER_ORDER) {
+      setOrderError(`Maximum ${MAX_CANS_PER_ORDER} cans per order.`)
+      setOrdering(false)
+      return
+    }
+
+    try {
+      const result = await api.createCheckout({ items })
+      // Redirect to Stripe Checkout
+      window.location.href = result.checkoutUrl
+    } catch (err: any) {
+      setOrderError(err.message || 'Failed to start checkout. Please try again.')
+      setOrdering(false)
+    }
+  }
 
   const cans = qty.reduce((a, b) => a + b, 0)
-  const bulk = cans >= BULK_AT
-  const unit = unitPrice(cans)
-  const subtotal = cans * unit
-  const shipping = shippingFor(cans)
+
+  // Calculate totals from backend prices
+  let subtotal = 0
+  const flavorTotals: number[] = []
+  for (let i = 0; i < FLAVORS.length; i++) {
+    const p = products.get(FLAVORS[i].id)
+    const lineTotal = p ? qty[i] * p.price * 100 : qty[i] * 299 // fallback to 299¢
+    flavorTotals[i] = lineTotal
+    subtotal += lineTotal
+  }
+  const shipping = cans === 0 ? 0 : cans >= BULK_AT ? 0 : SHIPPING
   const total = subtotal + shipping
 
-  // The heading rises in, then each row's line draws and its content rises in, one row after another
+  // Heading reveal
   useLayoutEffect(() => {
     const root = rootRef.current
     if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -204,7 +251,6 @@ export function Order() {
         scrollTrigger: st(),
       })
     }, root)
-    // the pinned sections above add scroll length, so measure again once everything is placed
     const id = requestAnimationFrame(() => ScrollTrigger.refresh())
     return () => {
       cancelAnimationFrame(id)
@@ -212,14 +258,18 @@ export function Order() {
     }
   }, [])
 
+  const nice = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+
   return (
     <section ref={rootRef} id="order" className="order" data-placed={placed ? 'true' : 'false'}>
       <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
-          Any mix of flavors. {fmt(UNIT)} each, or {fmt(BULK)} each from {BULK_AT} cans. Shipping is free from {BULK_AT}{' '}
-          cans, otherwise {fmt(SHIPPING)}.
+          Any mix of flavors. Max {MAX_CANS_PER_ORDER} cans per order, max {MAX_PER_FLAVOR} of any single flavor.
         </p>
+        {orderError && (
+          <p className="order__error">{orderError}</p>
+        )}
       </div>
 
       <div className="order__layout">
@@ -231,6 +281,7 @@ export function Order() {
           <ul className="order__rows">
             {FLAVORS.map((f, i) => {
               const n = qty[i]
+              const p = products.get(f.id)
               return (
                 <li key={f.id} className="order__row" data-on={n > 0} style={{ '--c': f.accent } as CSSProperties}>
                   <span className="order__rule" />
@@ -240,15 +291,25 @@ export function Order() {
                       <h3 className="order__name">{f.name}</h3>
                       <p className="order__spec">16 fl oz · 0g sugar</p>
                       <p className="order__price">
-                        {bulk && <s>{fmt(UNIT)}</s>}
-                        <span>{fmt(unit)}</span><small>/ can</small>
+                        <span>{fmt(p ? Math.round(p.price * 100) : 299)}</span><small>/ can</small>
+                        {p && p.stock === 0 && <span className="order__out">Out of stock</span>}
                       </p>
                     </div>
                   </div>
                   <div className="order__qty order__reveal">
-                    <Step kind="minus" label={'Remove one ' + nice(f.name)} onStep={() => change(i, -1)} />
+                    <Step
+                      kind="minus"
+                      label={'Remove one ' + nice(f.name)}
+                      onStep={() => change(i, -1)}
+                      disabled={n === 0 || (p && p.stock === 0)}
+                    />
                     <span key={n} className={'order__count' + (n > 0 ? ' is-on' : '')} aria-live="polite">{n}</span>
-                    <Step kind="plus" label={'Add one ' + nice(f.name)} onStep={() => change(i, 1)} />
+                    <Step
+                      kind="plus"
+                      label={'Add one ' + nice(f.name)}
+                      onStep={() => change(i, 1)}
+                      disabled={n >= MAX_PER_FLAVOR || (p && p.stock <= n)}
+                    />
                   </div>
                 </li>
               )
@@ -266,7 +327,7 @@ export function Order() {
             {FLAVORS.map((f, i) => qty[i] > 0 ? (
               <li key={f.id} style={{ '--c': f.accent } as CSSProperties}>
                 <span><b>{qty[i]} ×</b> {f.name}</span>
-                <Money cents={qty[i] * unit} />
+                <Money cents={flavorTotals[i]} />
               </li>
             ) : null)}
           </ul>
@@ -278,13 +339,22 @@ export function Order() {
           <div className="order__total"><span>Total</span><Money cents={total} className="order__amount" /></div>
           <p className="order__msg" aria-live="polite">
             {placed
-              ? 'Demo order ' + placed + '. Neon Bolt is a fictional product made for a portfolio: nothing was charged and nothing will ship.'
-              : nudge(cans)}
+              ? `Order ${placed.orderId} created. Status: ${placed.status}. Redirecting to payment…`
+              : cans === 0
+              ? 'Add a flavor to get started.'
+              : 'Ready to checkout. Prices are calculated by the server.'}
           </p>
           {placed ? (
             <button type="button" className="order__place" onClick={clear}>Start a new order</button>
           ) : (
-            <button type="button" className="order__place" disabled={cans === 0} onClick={place}>Place order</button>
+            <button
+              type="button"
+              className="order__place"
+              disabled={cans === 0 || ordering}
+              onClick={place}
+            >
+              {ordering ? 'Creating order…' : 'Place order'}
+            </button>
           )}
         </aside>
       </div>

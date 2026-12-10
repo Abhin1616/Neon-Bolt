@@ -22,13 +22,14 @@ model Product {
 }
 
 model Order {
-  id          String    @id @default(uuid())
-  userId      String
-  total       Decimal   @db.Decimal(10, 2)
-  status      String    @default("pending")
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  orderItems  OrderItem[]
+  id            String    @id @default(uuid())
+  userId        String
+  total         Decimal   @db.Decimal(10, 2)
+  status        String    @default("pending")
+  stripeSessionId String?   @unique
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  orderItems    OrderItem[]
 }
 
 model OrderItem {

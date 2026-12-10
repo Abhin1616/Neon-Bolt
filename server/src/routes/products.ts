@@ -23,12 +23,4 @@ router.get("/:id", async (req, res) => {
   res.json(product);
 });
 
-router.post("/", async (req, res) => {
-  const { name, description, price, imageUrl, flavor, stock } = req.body;
-  const product = await prisma.product.create({
-    data: { name, description, price, imageUrl, flavor, stock },
-  });
-  res.status(201).json(product);
-});
-
 export default router;
