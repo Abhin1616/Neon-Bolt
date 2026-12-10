@@ -250,105 +250,102 @@ router.post(
 );
 
 // POST /api/webhooks/stripe - Stripe webhook handler (idempotent)
-// Uses raw body for signature verification
-router.post(
-  "/webhooks/stripe",
-  express.raw({ type: "application/json" }),
-  async (req: Request, res: Response) => {
-    const sigHeader = req.headers["stripe-signature"];
-    const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+// NOTE: This route handler must be registered BEFORE express.json() in server/index.ts
+// so that req.body remains a raw Buffer for signature verification.
+export const webhookHandler = async (req: Request, res: Response) => {
+  const sigHeader = req.headers["stripe-signature"];
+  const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
-    if (!webhookSecret) {
-      res.status(500).json({ error: "Webhook secret not configured" });
-      return;
-    }
-
-    if (!sig) {
-      res.status(400).json({ error: "Missing stripe-signature header" });
-      return;
-    }
-
-    let event: Stripe.Event;
-
-    try {
-      event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
-    } catch (err) {
-      console.error("Webhook signature verification failed:", err);
-      res.status(400).json({ error: "Invalid signature" });
-      return;
-    }
-
-    // Idempotency: skip if we already processed this event
-    if (processedWebhookEvents.has(event.id)) {
-      res.json({ received: true });
-      return;
-    }
-
-    try {
-      switch (event.type) {
-        case "checkout.session.completed": {
-          const session = event.data.object as Stripe.Checkout.Session;
-          const orderId = session.metadata?.orderId;
-
-          if (orderId) {
-            // Flip to paid only if it was not paid yet. count is 0 when Stripe resends the event,
-            // so the stock is reduced exactly once.
-            const flipped = await prisma.order.updateMany({
-              where: { id: orderId, status: { not: "paid" } },
-              data: { status: "paid" },
-            });
-
-            if (flipped.count > 0) {
-              const paidItems = await prisma.orderItem.findMany({ where: { orderId } });
-              await prisma.$transaction(
-                paidItems.map((it) =>
-                  prisma.product.update({
-                    where: { id: it.productId },
-                    data: { stock: { decrement: it.quantity } },
-                  })
-                )
-              );
-            }
-          }
-          break;
-        }
-
-        case "checkout.session.expired": {
-          const session = event.data.object as Stripe.Checkout.Session;
-          const orderId = session.metadata?.orderId;
-
-          if (orderId) {
-            // never overwrite a paid order
-            await prisma.order.updateMany({
-              where: { id: orderId, status: "pending" },
-              data: { status: "cancelled" },
-            });
-          }
-          break;
-        }
-
-        default:
-          // Ignore other event types
-          break;
-      }
-
-      // Mark event as processed
-      processedWebhookEvents.add(event.id);
-
-      // Cleanup old event IDs to prevent unbounded growth
-      if (processedWebhookEvents.size > 10000) {
-        const events = Array.from(processedWebhookEvents);
-        processedWebhookEvents.clear();
-        events.slice(-5000).forEach((id) => processedWebhookEvents.add(id));
-      }
-
-      res.json({ received: true });
-    } catch (err) {
-      console.error("Webhook handler error:", err);
-      res.status(500).json({ error: "Webhook handler failed" });
-    }
+  if (!webhookSecret) {
+    res.status(500).json({ error: "Webhook secret not configured" });
+    return;
   }
-);
+
+  if (!sig) {
+    res.status(400).json({ error: "Missing stripe-signature header" });
+    return;
+  }
+
+  let event: Stripe.Event;
+
+  try {
+    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+  } catch (err) {
+    console.error("Webhook signature verification failed:", err);
+    res.status(400).json({ error: "Invalid signature" });
+    return;
+  }
+
+  // Idempotency: skip if we already processed this event
+  if (processedWebhookEvents.has(event.id)) {
+    res.json({ received: true });
+    return;
+  }
+
+  try {
+    switch (event.type) {
+      case "checkout.session.completed": {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const orderId = session.metadata?.orderId;
+
+        if (orderId) {
+          // Flip to paid only if it was not paid yet. count is 0 when Stripe resends the event,
+          // so the stock is reduced exactly once.
+          const flipped = await prisma.order.updateMany({
+            where: { id: orderId, status: { not: "paid" } },
+            data: { status: "paid" },
+          });
+
+          if (flipped.count > 0) {
+            const paidItems = await prisma.orderItem.findMany({ where: { orderId } });
+            await prisma.$transaction(
+              paidItems.map((it) =>
+                prisma.product.update({
+                  where: { id: it.productId },
+                  data: { stock: { decrement: it.quantity } },
+                })
+              )
+            );
+          }
+        }
+        break;
+      }
+
+      case "checkout.session.expired": {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const orderId = session.metadata?.orderId;
+
+        if (orderId) {
+          // never overwrite a paid order
+          await prisma.order.updateMany({
+            where: { id: orderId, status: "pending" },
+            data: { status: "cancelled" },
+          });
+        }
+        break;
+      }
+
+      default:
+        // Ignore other event types
+        break;
+    }
+
+    // Mark event as processed
+    processedWebhookEvents.add(event.id);
+
+    // Cleanup old event IDs to prevent unbounded growth
+    if (processedWebhookEvents.size > 10000) {
+      const events = Array.from(processedWebhookEvents);
+      processedWebhookEvents.clear();
+      events.slice(-5000).forEach((id) => processedWebhookEvents.add(id));
+    }
+
+    res.json({ received: true });
+  } catch (err) {
+    console.error("Webhook handler error:", err);
+    res.status(500).json({ error: "Webhook handler failed" });
+  }
+};
 
 export default router;

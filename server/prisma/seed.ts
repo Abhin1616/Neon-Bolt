@@ -6,7 +6,7 @@ const FLAVORS = [
   {
     name: "Classic",
     description: "Classic lemon citrus for that neuron activation.",
-    price: 350, // $3.50
+    price: 2.99,
     imageUrl: "/cans/classic.png",
     flavor: "classic",
     stock: 100,
@@ -14,7 +14,7 @@ const FLAVORS = [
   {
     name: "Blue Razz",
     description: "Charge your entire day with a jolt of blue raspberry.",
-    price: 350, // $3.50
+    price: 2.99,
     imageUrl: "/cans/blue-razz.png",
     flavor: "blue-razz",
     stock: 100,
@@ -22,7 +22,7 @@ const FLAVORS = [
   {
     name: "Fruit Punch",
     description: "Our secret blend of tropical fruit, in every sip.",
-    price: 350, // $3.50
+    price: 2.99,
     imageUrl: "/cans/fruit-punch.png",
     flavor: "fruit-punch",
     stock: 100,
@@ -30,7 +30,7 @@ const FLAVORS = [
   {
     name: "Grape",
     description: "Dark grape that hits first and lingers.",
-    price: 350, // $3.50
+    price: 2.99,
     imageUrl: "/cans/grape.png",
     flavor: "grape",
     stock: 100,

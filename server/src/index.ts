@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import productRoutes from "./routes/products";
 import orderRoutes from "./routes/orders";
+import { webhookHandler } from "./routes/orders";
 
 dotenv.config();
 
@@ -22,6 +23,12 @@ app.use(
 
 // Parsers
 app.use(cookieParser());
+
+// IMPORTANT: Webhook route MUST come BEFORE express.json() so req.body stays a raw Buffer
+// for Stripe signature verification. express.json() would parse the body first, breaking
+// signature verification.
+app.post("/api/orders/webhooks/stripe", express.raw({ type: "application/json" }), webhookHandler);
+
 app.use(express.json());
 
 // Health check
