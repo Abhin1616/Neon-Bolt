@@ -2,8 +2,8 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 
 // Order limits
-export const MAX_CANS_PER_ORDER = 10;
-export const MAX_CANS_PER_FLAVOR = 5;
+export const MAX_CANS_PER_ORDER = 50;
+export const MAX_CANS_PER_FLAVOR = 50;
 
 // Validation schema for order creation request body
 export const createOrderSchema = z.object({

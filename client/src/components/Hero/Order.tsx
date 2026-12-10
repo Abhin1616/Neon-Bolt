@@ -11,8 +11,8 @@ gsap.registerPlugin(ScrollTrigger)
 // Display prices only; real prices come from the backend per product.
 const BULK_AT = 12
 const SHIPPING = 499 // under BULK_AT cents. From BULK_AT cans up, shipping is free
-const MAX_PER_FLAVOR = 5
-const MAX_CANS_PER_ORDER = 10
+const MAX_PER_FLAVOR = 50
+const MAX_CANS_PER_ORDER = 50
 const HOLD_DELAY = 420
 const HOLD_EVERY = 75
 const REVEAL_STAGGER = 0.1
@@ -265,8 +265,8 @@ export function Order() {
       <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
-          Any mix of flavors. Max {MAX_CANS_PER_ORDER} cans per order, max {MAX_PER_FLAVOR} of any single flavor.
-        </p>
+  Any mix of flavors. Max {MAX_CANS_PER_ORDER} cans per order, max {MAX_PER_FLAVOR} of any single flavor.
+</p>
         {orderError && (
           <p className="order__error">{orderError}</p>
         )}
