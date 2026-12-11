@@ -215,6 +215,12 @@
     font-size: 0.8rem;
 }
 
+.order__price--old {
+    color: var(--o-faint);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+}
+
 .order__price s {
     font-size: 0.8rem;
     font-weight: 400;

@@ -13,18 +13,20 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: "2026-11-18.endive",
 });
 
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
 
-// Shipping rule. Keep BULK_AT in sync with BULK_AT in Order.tsx (the page only displays it, this decides it).
-const BULK_AT = 4; // free shipping from this many cans
-const SHIPPING_CENTS = 499; // charged when the order has fewer cans than BULK_AT
+// Mixed-flavor offer and shipping rules. Keep these in sync with Order.tsx.
+const OFFER_AT = 4;
+const OFFER_PRICE_CENTS = 249;
+const FREE_SHIPPING_AT = 4;
+const SHIPPING_CENTS = 499;
 
 // In-memory store for processed webhook event IDs (idempotency)
 // In production, use Redis or a database table
 const processedWebhookEvents = new Set<string>();
 
 // GET /api/orders - list user's orders
-router.get("/", sessionMiddleware, async (req: Request, res: Response) => {
+router.get("/orders", sessionMiddleware, async (req: Request, res: Response) => {
   const sessionId = req.sessionId;
   if (!sessionId) {
     res.status(400).json({ error: "Missing session" });
@@ -44,7 +46,7 @@ router.get("/", sessionMiddleware, async (req: Request, res: Response) => {
 });
 
 // GET /api/orders/:id - get order status
-router.get("/:id", sessionMiddleware, async (req: Request, res: Response) => {
+router.get("/orders/:id", sessionMiddleware, async (req: Request, res: Response) => {
   const sessionId = req.sessionId;
   if (!sessionId) {
     res.status(400).json({ error: "Missing session" });
@@ -115,10 +117,12 @@ router.post(
     }
 
     const productMap = new Map(products.map((p) => [p.id, p]));
+    const offerApplied = totalCans >= OFFER_AT;
 
-    // Check per-flavor limits and stock
+    // The offer covers every flavor in a qualifying mixed cart.
     const flavorCounts = new Map<string, number>();
-    let serverTotal = 0;
+    const unitPriceCentsByProduct = new Map<string, number>();
+    let serverSubtotalCents = 0;
     const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
 
     for (const item of items) {
@@ -138,7 +142,10 @@ router.post(
       const current = flavorCounts.get(item.productId) || 0;
       flavorCounts.set(item.productId, current + item.quantity);
 
-      serverTotal += product.price.toNumber() * item.quantity;
+      const regularUnitPriceCents = Math.round(product.price.toNumber() * 100);
+      const chargedUnitPriceCents = offerApplied ? OFFER_PRICE_CENTS : regularUnitPriceCents;
+      unitPriceCentsByProduct.set(item.productId, chargedUnitPriceCents);
+      serverSubtotalCents += chargedUnitPriceCents * item.quantity;
 
       lineItems.push({
         price_data: {
@@ -146,9 +153,9 @@ router.post(
           product_data: {
             name: product.name,
             description: product.description ?? undefined,
-            images: product.imageUrl ? [product.imageUrl] : [],
+            images: product.imageUrl ? [new URL(product.imageUrl, FRONTEND_URL).toString()] : [],
           },
-          unit_amount: Math.round(product.price.toNumber() * 100), // cents
+          unit_amount: chargedUnitPriceCents,
         },
         quantity: item.quantity,
       });
@@ -166,7 +173,7 @@ router.post(
     }
 
     // Shipping is decided here, on the server, from the number of cans.
-    const shippingCents = totalCans >= BULK_AT ? 0 : SHIPPING_CENTS;
+    const shippingCents = totalCans >= FREE_SHIPPING_AT ? 0 : SHIPPING_CENTS;
 
     // If this visitor already has an unpaid checkout open, close it and start a fresh one.
     // (The cart may have changed since, so the old session must not be reused.)
@@ -197,13 +204,13 @@ router.post(
     const order = await prisma.order.create({
       data: {
         userId: sessionId,
-        total: serverTotal + shippingCents / 100,
+        total: (serverSubtotalCents + shippingCents) / 100,
         status: "pending",
         orderItems: {
           create: items.map((item) => ({
             productId: item.productId,
             quantity: item.quantity,
-            price: productMap.get(item.productId)!.price,
+            price: unitPriceCentsByProduct.get(item.productId)! / 100,
           })),
         },
       },
@@ -285,29 +292,35 @@ export const webhookHandler = async (req: Request, res: Response) => {
 
   try {
     switch (event.type) {
-      case "checkout.session.completed": {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
         const session = event.data.object as Stripe.Checkout.Session;
         const orderId = session.metadata?.orderId;
+        const userId = session.metadata?.userId;
 
-        if (orderId) {
-          // Flip to paid only if it was not paid yet. count is 0 when Stripe resends the event,
-          // so the stock is reduced exactly once.
-          const flipped = await prisma.order.updateMany({
-            where: { id: orderId, status: { not: "paid" } },
-            data: { status: "paid" },
-          });
+        if (orderId && userId && session.payment_status === "paid" && session.currency === "usd" && session.amount_total !== null) {
+          await prisma.$transaction(async (tx) => {
+            const order = await tx.order.findFirst({
+              where: { id: orderId, userId, stripeSessionId: session.id, status: "pending" },
+            });
+            if (!order || Math.round(order.total.toNumber() * 100) !== session.amount_total) return;
 
-          if (flipped.count > 0) {
-            const paidItems = await prisma.orderItem.findMany({ where: { orderId } });
-            await prisma.$transaction(
-              paidItems.map((it) =>
-                prisma.product.update({
-                  where: { id: it.productId },
-                  data: { stock: { decrement: it.quantity } },
+            const transitioned = await tx.order.updateMany({
+              where: { id: orderId, userId, stripeSessionId: session.id, status: "pending" },
+              data: { status: "paid" },
+            });
+            if (transitioned.count === 0) return;
+
+            const paidItems = await tx.orderItem.findMany({ where: { orderId } });
+            await Promise.all(
+              paidItems.map((item) =>
+                tx.product.update({
+                  where: { id: item.productId },
+                  data: { stock: { decrement: item.quantity } },
                 })
               )
             );
-          }
+          });
         }
         break;
       }
@@ -320,6 +333,18 @@ export const webhookHandler = async (req: Request, res: Response) => {
           // never overwrite a paid order
           await prisma.order.updateMany({
             where: { id: orderId, status: "pending" },
+            data: { status: "cancelled" },
+          });
+        }
+        break;
+      }
+
+      case "checkout.session.async_payment_failed": {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const orderId = session.metadata?.orderId;
+        if (orderId) {
+          await prisma.order.updateMany({
+            where: { id: orderId, stripeSessionId: session.id, status: "pending" },
             data: { status: "cancelled" },
           });
         }

@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 
 // Order limits
-export const MAX_CANS_PER_ORDER = 12;
+export const MAX_CANS_PER_ORDER = 16;
 export const MAX_CANS_PER_FLAVOR = 4;
 
 // Validation schema for order creation request body

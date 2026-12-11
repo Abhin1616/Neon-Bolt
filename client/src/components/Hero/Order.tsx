@@ -8,12 +8,13 @@ import './order.css'
 gsap.registerPlugin(ScrollTrigger)
 
 // ---- tune these ------------------------------------------------------------
-// Display only. The server decides the real prices and the real shipping (BULK_AT is also in the orders route).
-const BULK_AT = 4 // bulk discount kicks in from this many cans of one flavor
-const BULK_PRICE = 249 // $2.49 per can when 4+ of same flavor
-const SHIPPING = 499 // cents, charged under BULK_AT cans
+// Display only. The server decides real prices and shipping; keep offer rules in sync with orders.ts.
+const OFFER_AT = 4 // any mix of 4 cans qualifies
+const OFFER_PRICE = 249 // $2.49 per can once the order has 4+ cans
+const SHIPPING = 499 // cents, charged below the 4-can offer
 const MAX_PER_FLAVOR = 4
-const MAX_CANS_PER_ORDER = 12
+const MAX_CANS_PER_ORDER = 16
+const MAX_ORDERS_PER_SESSION = 5
 const HOLD_DELAY = 420
 const HOLD_EVERY = 75
 const REVEAL_STAGGER = 0.1
@@ -133,6 +134,8 @@ export function Order() {
   const [ordering, setOrdering] = useState(false)
   const [orderError, setOrderError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
+  const [ordersUsed, setOrdersUsed] = useState<number | null>(null)
+  const [orderLimitLoadFailed, setOrderLimitLoadFailed] = useState(false)
 
   // Fetch real product data from the backend.
   // Each product is stored twice: under its database id and under a slug of its name ("Blue Razz" -> "blue-razz"),
@@ -153,6 +156,17 @@ export function Order() {
       .catch((err: unknown) => {
         console.warn('Could not fetch products from backend:', err)
         setLoadError(true)
+      })
+  }, [])
+
+  // Load the server-side guest-session order count so the checkout button can reflect the cap.
+  useEffect(() => {
+    api
+      .getOrders()
+      .then((orders: unknown[]) => setOrdersUsed(orders.length))
+      .catch((err: unknown) => {
+        console.warn('Could not load guest order count:', err)
+        setOrderLimitLoadFailed(true)
       })
   }, [])
 
@@ -203,18 +217,20 @@ export function Order() {
   }
 
   const cans = qty.reduce((a, b) => a + b, 0)
+  const offerApplied = cans >= OFFER_AT
+  const orderLimitReached = ordersUsed !== null && ordersUsed >= MAX_ORDERS_PER_SESSION
 
   // Totals from the backend prices
   let subtotal = 0
   const flavorTotals: number[] = []
   for (let i = 0; i < FLAVORS.length; i++) {
     const p = products.get(FLAVORS[i].id)
-    const unitPriceCents = p ? (qty[i] >= BULK_AT ? BULK_PRICE : Math.round(p.price * 100)) : 0
+    const unitPriceCents = p ? (offerApplied ? OFFER_PRICE : Math.round(p.price * 100)) : 0
     const lineTotal = qty[i] * unitPriceCents
     flavorTotals[i] = lineTotal
     subtotal += lineTotal
   }
-  const shipping = cans === 0 ? 0 : cans >= BULK_AT ? 0 : SHIPPING
+  const shipping = cans === 0 ? 0 : offerApplied ? 0 : SHIPPING
   const total = subtotal + shipping
 
   // Heading reveal
@@ -263,19 +279,24 @@ export function Order() {
 
   const nice = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 
-  const message =
-    cans === 0
-      ? 'Add a flavor to get started.'
-      : cans < BULK_AT
-        ? `Add ${BULK_AT - cans} more for free shipping.`
-        : 'Free shipping applied.'
+  const message = orderLimitLoadFailed
+    ? 'Could not check the guest order limit. Refresh and try again.'
+    : ordersUsed === null
+      ? 'Checking guest order limit…'
+      : orderLimitReached
+        ? 'Guest-session order limit reached.'
+        : cans === 0
+          ? 'Add a flavor to get started.'
+          : !offerApplied
+            ? `Add ${OFFER_AT - cans} more cans to unlock ${fmt(OFFER_PRICE)} per can and free shipping.`
+            : '4-can offer applied.'
 
   return (
     <section ref={rootRef} id="order" className="order">
       <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
-          Mix any flavors. Up to {MAX_PER_FLAVOR} of each, {MAX_CANS_PER_ORDER} per order.
+          Any mix. {fmt(Math.round((products.get(FLAVORS[0].id)?.price ?? 2.99) * 100))} per can; {fmt(OFFER_PRICE)} per can on {OFFER_AT}+ cans. Free shipping on {OFFER_AT}+. Max {MAX_PER_FLAVOR} per flavor, {MAX_CANS_PER_ORDER} per order.
         </p>
         {orderError && <p className="order__error">{orderError}</p>}
         {loadError && <p className="order__error">Could not load prices. Refresh the page.</p>}
@@ -303,14 +324,20 @@ export function Order() {
                       <h3 className="order__name">{f.name}</h3>
                       <p className="order__spec">16 fl oz · 0g sugar</p>
                       <p className="order__price">
-                        <span>
-                          {p
-                            ? fmt(n >= BULK_AT ? BULK_PRICE : Math.round(p.price * 100))
+                        {p
+                          ? offerApplied
+                            ? <>
+                                <span className="order__price--old">
+                                  {fmt(Math.round(p.price * 100))}
+                                </span>
+                                {' '}
+                                {fmt(OFFER_PRICE)}
+                              </>
+                              : fmt(Math.round(p.price * 100))
                             : '—'}
-                        </span>
-                        <small>/ can</small>
+                        {p && <small>/ can</small>}
+                        </p>
                         {p && p.stock === 0 && <span className="order__out">Out of stock</span>}
-                      </p>
                     </div>
                   </div>
                   <div className="order__qty order__reveal">
@@ -379,7 +406,7 @@ export function Order() {
           <p className="order__msg" aria-live="polite">
             {message}
           </p>
-          <button type="button" className="order__place" disabled={cans === 0 || ordering || !ready} onClick={place}>
+          <button type="button" className="order__place" disabled={cans === 0 || ordering || !ready || ordersUsed === null || orderLimitLoadFailed || orderLimitReached} onClick={place}>
             {ordering ? 'Redirecting to payment…' : 'Checkout'}
           </button>
         </aside>

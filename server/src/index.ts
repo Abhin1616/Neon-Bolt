@@ -27,7 +27,7 @@ app.use(cookieParser());
 // IMPORTANT: Webhook route MUST come BEFORE express.json() so req.body stays a raw Buffer
 // for Stripe signature verification. express.json() would parse the body first, breaking
 // signature verification.
-app.post("/api/orders/webhooks/stripe", express.raw({ type: "application/json" }), webhookHandler);
+app.post("/api/webhooks/stripe", express.raw({ type: "application/json" }), webhookHandler);
 
 app.use(express.json());
 
@@ -38,7 +38,7 @@ app.get("/health", (_req, res) => {
 
 // API routes
 app.use("/api/products", productRoutes);
-app.use("/api/orders", orderRoutes);
+app.use("/api", orderRoutes);
 
 // 404 handler
 app.use((_req, res) => {
