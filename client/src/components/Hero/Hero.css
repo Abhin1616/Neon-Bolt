@@ -297,3 +297,15 @@ html::-webkit-scrollbar {
 .intro__skip:hover {
   color: #fff;
 }
+
+/* phones: the can is smaller (see NARROW_HERO_SCALE), so the label and counter sit below it */
+@media (max-aspect-ratio: 1/1) {
+  .flavor-label {
+    bottom: 1.25rem;
+    max-width: 55vw;
+  }
+
+  .flavor-label__tag {
+    font-size: 0.72rem;
+  }
+}

@@ -66,7 +66,10 @@ export function Lineup({
     }
 
     // reduced motion: no pinning. The main can is in place once the section is reached.
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.matchMedia('(max-aspect-ratio: 1/1)').matches // phones: no pinned flight, just the list
+    ) {
       root.classList.add('lineup--static')
       const st = ScrollTrigger.create({
         trigger: root,

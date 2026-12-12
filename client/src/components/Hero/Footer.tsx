@@ -15,6 +15,7 @@ function useDotGrid(
     const host = wrap.current
     const cv = canvas.current
     if (!host || !cv) return
+    if (window.matchMedia('(hover: none)').matches) return // touch: no pointer to follow, skip the canvas
     const ctx = cv.getContext('2d')
     if (!ctx) return
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches

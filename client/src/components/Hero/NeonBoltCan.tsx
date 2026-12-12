@@ -28,6 +28,7 @@ const MODEL_URL = '/neon-bolt-can.glb'
 
 // ---- tune these ------------------------------------------------------------
 const CAN_VIEWPORT_HEIGHT = 0.78 // can height as a fraction of the viewport height (clears the nav)
+const NARROW_HERO_SCALE = 0.7 // phones in portrait: a smaller can leaves room for the label under it
 const FLOOR_MARGIN = 0.06 // floor line distance from the bottom (fraction). Keep in sync with .hero-floor in CSS
 const CAM_DIST = 8
 const CAM_FOV = 30 // long-ish lens = flatter, more product-shot look
@@ -431,8 +432,8 @@ function Can({
     // Main can, step 1: its pose in the hero / Ingredients. At p = 0 this is the identity,
     // so the hero looks exactly as before. While the facts scroll by it only drifts a little.
     let x = narrow ? 0 : p * ING_X * vp.width
-    let y = centerY * (1 - p) + p * beat * VH * BEAT_RISE
-    let s = narrow ? lerp(1, 0.001, p) : lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p)
+    let y = (centerY + (narrow ? VH * 0.03 : 0)) * (1 - p) + p * beat * VH * BEAT_RISE
+    let s = narrow ? lerp(NARROW_HERO_SCALE, 0.001, p) : lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p)
     let yaw = p * BACK_YAW
     let roll = narrow ? 0 : p * ING_TILT
     let z = 0
