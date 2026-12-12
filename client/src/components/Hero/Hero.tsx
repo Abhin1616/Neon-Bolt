@@ -158,7 +158,7 @@ export function Hero() {
     const root = document.documentElement
     const lenis = new Lenis({
       smoothWheel: true,
-      syncTouch: true,
+      syncTouch: false, // phones scroll natively: emulated touch smoothing felt slow
       duration: 1.2,
       easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
     })

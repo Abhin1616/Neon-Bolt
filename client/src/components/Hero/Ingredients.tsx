@@ -8,7 +8,8 @@ import './ingredients.css'
 gsap.registerPlugin(ScrollTrigger)
 
 // How far you scroll, in screen heights, for each fact
-const BEAT_SCROLL = 0.8
+const BEAT_SCROLL_DESKTOP = 0.8
+const BEAT_SCROLL_PHONE = 0.5 // phones: shorter pinned stretch, the scroll felt long
 
 const INGREDIENTS =
   'Carbonated water, citric acid, taurine, natural flavors, sodium citrate, caffeine, sucralose, ' +
@@ -74,7 +75,7 @@ export function Ingredients({ motion }: { motion: Motion }) {
       ScrollTrigger.create({
         trigger: stage,
         start: 'top top',
-        end: () => `+=${Math.round(window.innerHeight * BEAT_SCROLL * N)}`,
+        end: () => `+=${Math.round(window.innerHeight * (window.matchMedia('(max-aspect-ratio: 1/1)').matches ? BEAT_SCROLL_PHONE : BEAT_SCROLL_DESKTOP) * N)}`,
         pin: true,
         scrub: true, // no extra smoothing: the page scroll is already smoothed, so the text and the can follow it exactly
         animation: tl,

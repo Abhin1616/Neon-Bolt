@@ -432,8 +432,10 @@ function Can({
     // Main can, step 1: its pose in the hero / Ingredients. At p = 0 this is the identity,
     // so the hero looks exactly as before. While the facts scroll by it only drifts a little.
     let x = narrow ? 0 : p * ING_X * vp.width
-    let y = (centerY + (narrow ? VH * 0.03 : 0)) * (1 - p) + p * beat * VH * BEAT_RISE
-    let s = narrow ? lerp(NARROW_HERO_SCALE, 0.001, p) : lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p)
+    let y = narrow
+      ? centerY + VH * 0.03 + p * VH * 0.95 // phones: the can scrolls up and out with the page, no shrinking
+      : centerY * (1 - p) + p * beat * VH * BEAT_RISE
+    let s = narrow ? NARROW_HERO_SCALE : lerp(1, ING_SCALE * (1 + beat * BEAT_PUSH), p)
     let yaw = p * BACK_YAW
     let roll = narrow ? 0 : p * ING_TILT
     let z = 0
