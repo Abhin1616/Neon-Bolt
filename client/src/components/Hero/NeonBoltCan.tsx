@@ -133,6 +133,8 @@ function Can({
   const cloneYawRefs = useRef<(THREE.Group | null)[]>([])
   const hoverLift = useRef<number[]>(FLAVORS.map(() => 0))
   const mapsSynced = useRef(false)
+  const warmAt = useRef(-1) // frame number at which the cooler is drawn once, invisibly, to warm the GPU
+  const warmLeft = useRef(3)
   const lightLevel = useRef(0)
   const frostLevel = useRef(FROST)
   const tmpV = useMemo(() => new THREE.Vector3(), [])
@@ -339,6 +341,7 @@ function Can({
     // tell the page the scene is ready: first frames rendered AND every wrapper uploaded
     if (!reported.current && ++frames.current >= 3 && allLoaded.current) {
       reported.current = true
+      warmAt.current = frames.current + 90 // let the intro settle first
       onReady?.()
     }
 
@@ -370,7 +373,18 @@ function Can({
     const rect = motion.current.anchor ? motion.current.anchor.getBoundingClientRect() : null
     const coolerOn = motion.current.lineupVisible && !narrow && !!rect
     const cg = coolerRef.current
-    cg.visible = coolerOn
+    // Pre-warm: three.js only builds shaders and uploads textures / geometry for things it draws. The cooler is
+    // hidden until its section is near, so the first time it appeared the GPU did all of that in one frame (a
+    // visible stutter). Here it is drawn for 3 frames at a size of ~0 right after the intro, so it is ready.
+    if (warmAt.current >= 0) frames.current++
+    const warming = !coolerOn && warmLeft.current > 0 && warmAt.current >= 0 && frames.current >= warmAt.current
+    if (warming) warmLeft.current--
+    cg.visible = coolerOn || warming
+    if (warming) {
+      cg.position.set(0, 0, 0)
+      cg.scale.setScalar(0.0001)
+      cg.updateMatrixWorld(true)
+    }
     let sC = 1
     if (coolerOn && rect) {
       const hWorld = (rect.height / H) * vp.height
@@ -523,7 +537,7 @@ function Can({
       const g = cloneRefs.current[i]
       const gy = cloneYawRefs.current[i]
       if (!g || !gy) continue
-      const show = coolerOn && i !== activeIdx
+      const show = (coolerOn && i !== activeIdx) || warming
       g.visible = show
       if (!show) continue
       const idle = reduceMotion.current ? 0 : Math.sin(time * 0.9 + i * 1.7) * 0.004

@@ -10,6 +10,7 @@ import { FlavorArrows } from './FlavorArrows'
 import { Ingredients } from './Ingredients'
 import { Lineup } from './Lineup'
 import { Order } from './Order'
+import { Footer } from './Footer'
 import { Intro, introSeen, prefersReducedMotion } from './Intro'
 import { ScrollCue } from './ScrollCue'
 import { FLAVORS, MOTION } from './flavors'
@@ -76,6 +77,28 @@ export function Hero() {
     setActive(i)
     window.setTimeout(() => setInstant(false), 150)
   }, [])
+
+  // A flavor was picked in the footer: remember it and apply it once the Lineup is on screen, so the page
+  // colours (and the footer) don't switch while the visitor is still down in the footer.
+  const pendingPick = useRef<{ i: number; t: number } | null>(null)
+  const pickFromFooter = useCallback((i: number) => {
+    pendingPick.current = { i, t: Date.now() }
+  }, [])
+  useEffect(() => {
+    const el = document.getElementById('flavors')
+    if (!el) return
+    const io = new IntersectionObserver(
+      ([e]) => {
+        const p = pendingPick.current
+        if (!e.isIntersecting || !p) return
+        pendingPick.current = null
+        if (Date.now() - p.t < 8000) pickFlavor(p.i) // a stale pick (the visitor wandered off) is dropped
+      },
+      { rootMargin: '-20% 0px -20% 0px' }
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [pickFlavor])
 
   // scroll can change flavors only after the first reveal has played out
   useEffect(() => {
@@ -395,6 +418,7 @@ export function Hero() {
       <Ingredients motion={motion} />
       <Lineup motion={motion} selected={active} onSelect={pickFlavor} />
       <Order />
+      <Footer flavor={flavor.id} onSelect={pickFromFooter} />
 
       <div className="ing-glow" />
       <NeonBoltCan flavor={flavor.id} dir={dir} play={play} instant={instant} motion={motion} onReady={onReady} />
