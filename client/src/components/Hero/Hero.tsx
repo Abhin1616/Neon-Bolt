@@ -12,7 +12,7 @@ import { Lineup } from './Lineup'
 import { Order } from './Order'
 import { Footer } from './Footer'
 import { Intro, introSeen, prefersReducedMotion } from './Intro'
-import { clearResume, readResume, saveFlavor } from './resume'
+import { clearResume, clearSkipIntro, readResume, readSkipIntro, saveFlavor } from './resume'
 import { ScrollCue } from './ScrollCue'
 import { FLAVORS, MOTION } from './flavors'
 import { createMotion } from './motion'
@@ -47,12 +47,14 @@ export function Hero() {
   const [ready, setReady] = useState(false) // scene rendered its first frames and all wrappers are uploaded
   // Coming back from Stripe: no intro, straight back to the Order section (see resume.ts)
   const [resume] = useState(() => readResume(FLAVORS.length))
+  const [skipIntro] = useState(readSkipIntro) // finished an order and chose "Shop again": start fresh, no intro
+  const covered = !!resume || skipIntro // a plain cover hides the page while it loads (instead of the intro)
   const start = resume?.flavor ?? 0
   const [jumped, setJumped] = useState(!resume) // the page has been put back at the Order section
-  const [coverGone, setCoverGone] = useState(!resume)
+  const [coverGone, setCoverGone] = useState(!covered)
   const [quick] = useState(introSeen) // seen this session: short cover while loading
-  const [revealed, setRevealed] = useState(() => prefersReducedMotion() || !!resume) // the cover starts fading: can rises now
-  const [introDone, setIntroDone] = useState(() => prefersReducedMotion() || !!resume) // reduced motion: no intro at all
+  const [revealed, setRevealed] = useState(() => prefersReducedMotion() || covered) // the cover starts fading: can rises now
+  const [introDone, setIntroDone] = useState(() => prefersReducedMotion() || covered) // reduced motion: no intro at all
   const play = revealed // word, can and label all start together
 
   const [active, setActive] = useState(start) // the flavor of the hero, the main can and the page colours
@@ -141,16 +143,17 @@ export function Hero() {
 
   // the plain cover (shown only when coming back from Stripe) lifts once the page is in place and the scene is ready
   useEffect(() => {
-    if (!resume) return
+    if (!covered) return
     clearResume()
+    clearSkipIntro()
     const safety = window.setTimeout(() => setJumped(true), 10000)
     return () => window.clearTimeout(safety)
-  }, [resume])
+  }, [covered])
   useEffect(() => {
-    if (!resume || !jumped || !ready) return
+    if (!covered || !jumped || !ready) return
     const id = window.setTimeout(() => setCoverGone(true), 600)
     return () => window.clearTimeout(id)
-  }, [resume, jumped, ready])
+  }, [covered, jumped, ready])
 
   // colours glide to the active flavor
   const colorsMounted = useRef(false)

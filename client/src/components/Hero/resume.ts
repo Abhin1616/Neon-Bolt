@@ -63,3 +63,41 @@ export function takeLastOrderId(): string | null {
     return null
   }
 }
+
+// After a finished order the visitor starts fresh: no old cart, no flavor, and the intro is not shown again.
+const SKIP_INTRO = 'nb-skip-intro'
+
+export function clearAfterOrder() {
+  try {
+    sessionStorage.removeItem(RESUME)
+    sessionStorage.removeItem(FLAVOR)
+    sessionStorage.removeItem(LAST_ORDER)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function markSkipIntro() {
+  try {
+    sessionStorage.setItem(SKIP_INTRO, String(Date.now()))
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readSkipIntro(): boolean {
+  try {
+    const t = Number(sessionStorage.getItem(SKIP_INTRO))
+    return t > 0 && Date.now() - t < 5 * 60 * 1000
+  } catch {
+    return false
+  }
+}
+
+export function clearSkipIntro() {
+  try {
+    sessionStorage.removeItem(SKIP_INTRO)
+  } catch {
+    /* ignore */
+  }
+}

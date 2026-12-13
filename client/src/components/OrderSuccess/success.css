@@ -1,0 +1,248 @@
+.osx {
+    --a: #C8F860;
+    min-height: 100vh;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    padding: 0 clamp(1.25rem, 4vw, 4.5rem) clamp(2rem, 5vw, 4rem);
+    background:
+        radial-gradient(60rem 36rem at 88% 8%, color-mix(in srgb, var(--a) 11%, transparent), transparent 70%),
+        #0a0b0d;
+    color: #f2f0ea;
+    font-family: var(--sans, system-ui), sans-serif;
+}
+
+.osx__bar {
+    display: flex;
+    align-items: center;
+    height: 5.5rem;
+    border-bottom: 1px solid rgba(242, 240, 234, 0.1);
+}
+
+.osx__logo {
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: 1.5rem;
+    letter-spacing: 0.01em;
+    color: #fff;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.osx__logo span {
+    color: var(--a);
+}
+
+.osx__grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: clamp(2rem, 6vw, 7rem);
+    align-items: center;
+    padding-top: clamp(2rem, 6vw, 4rem);
+}
+
+.osx__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: 0.74rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--a);
+}
+
+.osx__spin {
+    width: 0.9rem;
+    height: 0.9rem;
+    border: 2px solid rgba(242, 240, 234, 0.2);
+    border-top-color: var(--a);
+    border-radius: 50%;
+    animation: osx-spin 800ms linear infinite;
+}
+
+.osx__head {
+    margin-top: 1.1rem;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: clamp(3rem, 9vw, 7.5rem);
+    line-height: 0.98;
+    letter-spacing: 0.005em;
+    text-transform: uppercase;
+    color: #f2f0ea;
+}
+
+.osx__body {
+    max-width: 34rem;
+    margin-top: 1.6rem;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: rgba(242, 240, 234, 0.66);
+}
+
+.osx__ref {
+    margin-top: 1.4rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(242, 240, 234, 0.46);
+}
+
+.osx__cta {
+    margin-top: 2.2rem;
+    padding: 1.05rem 2.4rem;
+    border: 1.5px solid var(--a);
+    border-radius: 999px;
+    background: var(--a);
+    color: #0a0b0d;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 220ms ease, color 220ms ease;
+}
+
+.osx__cta:hover {
+    background: transparent;
+    color: var(--a);
+}
+
+/* the receipt */
+.osx__receipt {
+    padding: clamp(1.4rem, 3vw, 2.2rem);
+    border: 1px solid rgba(242, 240, 234, 0.14);
+    background: rgba(255, 255, 255, 0.025);
+    animation: osx-in 500ms ease both;
+}
+
+.osx__title {
+    padding-bottom: 1.1rem;
+    border-bottom: 1px solid rgba(242, 240, 234, 0.12);
+    font-size: 0.74rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: rgba(242, 240, 234, 0.55);
+}
+
+.osx__items {
+    list-style: none;
+}
+
+.osx__items li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem 0;
+    border-bottom: 1px solid rgba(242, 240, 234, 0.08);
+    font-size: 0.98rem;
+    text-transform: uppercase;
+}
+
+.osx__items b {
+    color: var(--c);
+    font-weight: 500;
+}
+
+.osx__sum {
+    padding: 0.9rem 0 1rem;
+    border-bottom: 1px solid rgba(242, 240, 234, 0.35);
+}
+
+.osx__sum div {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.32rem 0;
+    font-size: 0.95rem;
+    color: rgba(242, 240, 234, 0.62);
+}
+
+.osx__sum dd {
+    color: #f2f0ea;
+}
+
+.osx__total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-top: 1.1rem;
+    color: rgba(242, 240, 234, 0.62);
+}
+
+.osx__total strong {
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-weight: 400;
+    font-size: 2.6rem;
+    line-height: 1;
+    color: #f2f0ea;
+}
+
+.osx__limit {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin-top: 1.4rem;
+    padding-top: 1.1rem;
+    border-top: 1px solid rgba(242, 240, 234, 0.12);
+    font-size: 0.72rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(242, 240, 234, 0.55);
+}
+
+.osx__ticks {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+}
+
+.osx__ticks i {
+    flex: 1;
+    height: 3px;
+    background: rgba(242, 240, 234, 0.14);
+}
+
+.osx__ticks i.is-used {
+    background: var(--a);
+}
+
+.osx__limit b {
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #fff;
+}
+
+@keyframes osx-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes osx-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 860px) {
+    .osx__bar {
+        height: 4.2rem;
+    }
+
+    .osx__grid {
+        grid-template-columns: 1fr;
+        align-items: start;
+        gap: 2.4rem;
+    }
+
+    .osx__head {
+        font-size: clamp(2.8rem, 15vw, 4.6rem);
+    }
+
+    .osx__cta {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .osx__spin { animation-duration: 2.4s; }
+    .osx__receipt { animation: none; }
+}
