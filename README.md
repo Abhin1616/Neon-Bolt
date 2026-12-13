@@ -9,6 +9,8 @@ Express + Prisma + Postgres (Supabase) + Stripe, deployed on Vercel together wit
 - Prices, shipping, offer (4+ cans, any mix) and limits are decided on the server only (`src/lib/rules.ts`).
 - Max 16 cans per order, 4 per flavor.
 - 5 paid orders per hour per person, counted by guest cookie AND by IP address (stored only as a salted hash). Whichever reaches 5 first blocks the next order, so clearing cookies does not help. An order stops counting 60 minutes after it was paid, so nobody is blocked for good (`ORDER_WINDOW_MINUTES` in `rules.ts`). A shared network (college, office) shares one allowance of 5. The limit is checked when checkout starts and again when the payment lands, so opening many checkouts at once does not get around it (the extras are refunded).
+- Every `/api` request is limited per IP (120 a minute, `RATE_LIMIT_PER_MIN`). The count is kept in memory per server instance, so it is a speed bump against hammering, not an exact limit. The order limits above are exact (database).
+- Production refuses to run without `IP_HASH_SALT`. Run `server/prisma/enable_rls.sql` once in the Supabase SQL editor so Supabase's own public API cannot read the tables.
 - Cancelled or abandoned checkouts never count. A visitor has one open checkout at a time.
 - Stock can never go below zero. If stock runs out between checkout and payment, the order is refunded automatically.
 - A payment that arrives for a cancelled order is refunded. A payment with an unexpected amount is marked `review` (look at it by hand).

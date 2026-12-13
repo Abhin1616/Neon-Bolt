@@ -4,6 +4,7 @@ import helmet from 'helmet'
 import { prisma } from './lib/db'
 import { HttpError } from './lib/errors'
 import { identity } from './lib/identity'
+import { rateLimit } from './lib/rateLimit'
 import orderRoutes from './routes/orders'
 import productRoutes from './routes/products'
 import { webhookHandler } from './routes/webhook'
@@ -23,20 +24,14 @@ app.get('/api/health', async (_req, res) => {
     await prisma.$queryRaw`SELECT 1`
     res.json({ status: 'ok' })
   } catch (err) {
-    // The full error goes to the Vercel logs. Only the error's name and code are sent back: enough to tell
-    // "wrong password" from "tables missing" from "file not found", and nothing secret.
+    // the details go to the Vercel logs only; the public answer says nothing about the setup
     console.error('Health check failed:', err)
-    const e = err as { name?: string; code?: string; meta?: { driverAdapterError?: { cause?: { kind?: string } } } }
-    res.status(503).json({
-      status: 'db_error',
-      kind: e?.name,
-      code: e?.code,
-      reason: e?.meta?.driverAdapterError?.cause?.kind, // e.g. AuthenticationFailed, DatabaseNotReachable, TlsConnectionError
-    })
+    res.status(503).json({ status: 'db_error' })
   }
 })
 
 app.use('/api', identity)
+app.use('/api', rateLimit)
 app.use('/api/products', productRoutes)
 app.use('/api', orderRoutes)
 

@@ -25,7 +25,9 @@ function clientIp(req: Request): string {
 }
 
 export function hashIp(ip: string): string {
-  const salt = process.env.IP_HASH_SALT || 'dev-only-salt'
+  const salt = process.env.IP_HASH_SALT || (isProd() ? '' : 'dev-only-salt')
+  // with a known salt the hashes could be reversed by trying every IP address, so production refuses to run without one
+  if (!salt) throw new Error('IP_HASH_SALT is not set')
   return createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 32)
 }
 

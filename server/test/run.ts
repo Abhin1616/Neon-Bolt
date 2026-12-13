@@ -6,6 +6,7 @@ import Stripe from 'stripe'
 
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test'
 process.env.NODE_ENV = 'test'
+process.env.RATE_LIMIT_PER_MIN = '100000' // the rate-limit test lowers this itself
 
 const realStripe = new Stripe('sk_test_dummy')
 let sessionCounter = 0
@@ -223,6 +224,19 @@ async function main() {
     assert.equal(again.status, 201)
     assert.equal(await send('checkout.session.completed', await paidSession(again.body.orderId)), 200)
     assert.equal((await checkout(v, [[blue, 1]])).status, 429) // back at 5 within the hour
+  })
+
+  await test('the API rate limit: one IP is cut off, another is not', async () => {
+    process.env.RATE_LIMIT_PER_MIN = '5'
+    try {
+      const noisy = visitor('192.0.2.50')
+      const codes: number[] = []
+      for (let i = 0; i < 8; i++) codes.push((await noisy.call('/api/limits')).status)
+      assert.deepEqual(codes, [200, 200, 200, 200, 200, 429, 429, 429])
+      assert.equal((await visitor('192.0.2.51').call('/api/limits')).status, 200)
+    } finally {
+      process.env.RATE_LIMIT_PER_MIN = '100000'
+    }
   })
 
   await test('10 checkouts fired at once leave exactly one open, and the 11th start in an hour is refused', async () => {
