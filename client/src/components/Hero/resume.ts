@@ -7,9 +7,12 @@ const MAX_AGE_MS = 40 * 60 * 1000 // a Stripe checkout lives 30 minutes; after t
 
 export type Resume = { flavor: number; cart: number[] | null }
 
-export function markLeavingForCheckout(cart: number[]) {
+const LAST_ORDER = 'nb-last-order'
+
+export function markLeavingForCheckout(cart: number[], orderId: string) {
   try {
     sessionStorage.setItem(RESUME, JSON.stringify({ t: Date.now(), cart }))
+    sessionStorage.setItem(LAST_ORDER, orderId)
   } catch {
     /* storage blocked: the visitor just gets the normal start */
   }
@@ -47,5 +50,16 @@ export function clearResume() {
     sessionStorage.removeItem(RESUME)
   } catch {
     /* ignore */
+  }
+}
+
+// The order the visitor was last sent to Stripe for. Read once when they come back, to ask the server what became of it.
+export function takeLastOrderId(): string | null {
+  try {
+    const id = sessionStorage.getItem(LAST_ORDER)
+    sessionStorage.removeItem(LAST_ORDER)
+    return id
+  } catch {
+    return null
   }
 }

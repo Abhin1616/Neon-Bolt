@@ -3,7 +3,8 @@ import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { FLAVORS } from './flavors'
 import { api } from '../../api'
-import { markLeavingForCheckout, readResume } from './resume'
+import { createPortal } from 'react-dom'
+import { markLeavingForCheckout, readResume, takeLastOrderId } from './resume'
 import './order.css'
 
 gsap.registerPlugin(ScrollTrigger)
@@ -57,6 +58,37 @@ function Money({ cents, className }: { cents: number; className?: string }) {
     }
   }, [cents])
   return <span ref={ref} className={className} />
+}
+
+// Covers the whole page from the moment Checkout is pressed until Stripe takes over, so nothing else gets clicked.
+// It is drawn on <body> (not inside the section) so page transforms can't misplace it.
+function CheckoutWait() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // swallow scrolling so the page behind stays put (the smooth-scroll library listens on window)
+    const stop = (e: Event) => {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    el.addEventListener('wheel', stop, { passive: false })
+    el.addEventListener('touchmove', stop, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', stop)
+      el.removeEventListener('touchmove', stop)
+    }
+  }, [])
+  return createPortal(
+    <div ref={ref} className="order__wait" role="alertdialog" aria-live="assertive" aria-label="Taking you to payment">
+      <div className="order__wait-box">
+        <span className="order__wait-ring" aria-hidden="true" />
+        <p className="order__wait-title">Taking you to secure payment</p>
+        <p className="order__wait-sub">Please don't refresh, go back or close this tab.</p>
+      </div>
+    </div>,
+    document.body,
+  )
 }
 
 // The round + and - buttons.
@@ -135,6 +167,7 @@ export function Order() {
   const [ordering, setOrdering] = useState(false)
   const [orderError, setOrderError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null) // what became of the last checkout
   const [ordersUsed, setOrdersUsed] = useState<number | null>(null)
   const [ordersLimit, setOrdersLimit] = useState(MAX_ORDERS)
   const [orderLimitLoadFailed, setOrderLimitLoadFailed] = useState(false)
@@ -162,24 +195,56 @@ export function Order() {
   }, [])
 
   // How many of their orders this visitor has used (the server counts paid orders only).
-  useEffect(() => {
+  const loadLimits = useCallback(() => {
     api
       .getLimits()
       .then(({ used, limit }) => {
         setOrdersUsed(used)
         setOrdersLimit(limit)
+        setOrderLimitLoadFailed(false)
       })
       .catch((err: unknown) => {
         console.warn('Could not load the order limit:', err)
         setOrderLimitLoadFailed(true)
       })
   }, [])
+  useEffect(loadLimits, [loadLimits])
+
+  // Back from Stripe: ask the server what became of the checkout (Stripe has told it by webhook if the payment
+  // happened) and say so, instead of leaving the visitor guessing. The checkout button is usable again.
+  const checkLastCheckout = useCallback(() => {
+    const id = takeLastOrderId()
+    if (!id) return
+    api
+      .getOrder(id)
+      .then((o: { status: string }) => {
+        if (o.status === 'paid') setNotice({ tone: 'ok', text: 'Your payment went through. Thank you!' })
+        else if (o.status === 'review') setNotice({ tone: 'ok', text: 'Your payment was received and is being checked.' })
+        else if (o.status === 'refunded') setNotice({ tone: 'warn', text: 'That payment was refunded to you.' })
+        else setNotice({ tone: 'warn', text: "Payment wasn't completed, so nothing was charged. Your cans are still here: press Checkout when you're ready." })
+        loadLimits()
+      })
+      .catch(() => {})
+  }, [loadLimits])
+  useEffect(checkLastCheckout, [checkLastCheckout])
+
+  // The browser can bring this page back exactly as it was left (stuck on "Redirecting…") when Back is pressed
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return
+      setOrdering(false)
+      checkLastCheckout()
+    }
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [checkLastCheckout])
 
   // prices are only known once the backend has answered
   const ready = products.size > 0
 
   const change = (i: number, d: number) => {
     if (ordering) return
+    setNotice(null)
     setQty((q) => {
       const next = Math.max(0, Math.min(MAX_PER_FLAVOR, q[i] + d))
       if (next === q[i]) return q
@@ -210,11 +275,12 @@ export function Order() {
     }
 
     setOrdering(true)
+    setNotice(null)
     setOrderError(null)
     try {
       const result = await api.createCheckout({ items })
       // On to Stripe Checkout. If they come back, the page returns them here with their cans.
-      markLeavingForCheckout(qty)
+      markLeavingForCheckout(qty, result.orderId)
       window.location.href = result.checkoutUrl
     } catch (err: any) {
       setOrderError(err.message || 'Failed to start checkout. Please try again.')
@@ -300,7 +366,9 @@ export function Order() {
     return `Add ${more} more ${canWord(more)} for ${fmt(OFFER_PRICE)} per can and free shipping.`
   }
 
-  const message = orderLimitLoadFailed
+  const message = notice
+    ? notice.text
+    : orderLimitLoadFailed
     ? 'Could not check your order limit. Refresh and try again.'
     : ordersUsed === null
       ? 'Checking your order limit…'
@@ -310,6 +378,7 @@ export function Order() {
 
   return (
     <section ref={rootRef} id="order" className="order">
+      {ordering && <CheckoutWait />}
       <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
@@ -433,7 +502,7 @@ export function Order() {
               {ordersUsed ?? '–'} / {ordersLimit}
             </b>
           </div>
-          <p className="order__msg" aria-live="polite">
+          <p className="order__msg" data-tone={notice?.tone} aria-live="polite">
             {message}
           </p>
           <button type="button" className="order__place" disabled={cans === 0 || ordering || !ready || ordersUsed === null || orderLimitLoadFailed || orderLimitReached} onClick={place}>

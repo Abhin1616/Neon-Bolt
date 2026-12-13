@@ -545,3 +545,88 @@
     letter-spacing: 0.08em;
     color: #fff;
 }
+
+/* a maxed-out + (or a - at zero) must look unavailable */
+.order__step:disabled {
+    opacity: 0.28;
+    cursor: not-allowed;
+}
+
+.order__step:disabled:hover {
+    border-color: rgba(242, 240, 234, 0.28);
+    color: var(--o-text);
+}
+
+.order__step:disabled:active {
+    transform: none;
+}
+
+/* what became of the last checkout */
+.order__msg[data-tone='warn'] {
+    color: #ffd37a;
+}
+
+.order__msg[data-tone='ok'] {
+    color: var(--accent, #C8F860);
+}
+
+/* "taking you to payment" cover */
+.order__wait {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    padding: 1.5rem;
+    background: rgba(8, 9, 11, 0.9);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    animation: order-wait-in 220ms ease both;
+    cursor: wait;
+}
+
+.order__wait-box {
+    text-align: center;
+    max-width: 26rem;
+}
+
+.order__wait-ring {
+    display: block;
+    width: 2.6rem;
+    height: 2.6rem;
+    margin: 0 auto 1.6rem;
+    border: 2px solid rgba(242, 240, 234, 0.16);
+    border-top-color: var(--accent, #C8F860);
+    border-radius: 50%;
+    animation: order-wait-spin 800ms linear infinite;
+}
+
+.order__wait-title {
+    line-height: 1.15;
+    font-family: var(--display, 'Anton'), sans-serif;
+    font-size: clamp(1.6rem, 4vw, 2.2rem);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #f2f0ea;
+}
+
+.order__wait-sub {
+    margin-top: 0.7rem;
+    font-family: var(--sans, system-ui), sans-serif;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    color: rgba(242, 240, 234, 0.62);
+}
+
+@keyframes order-wait-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes order-wait-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .order__wait-ring { animation-duration: 2.4s; }
+}
