@@ -1,46 +1,62 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  engineType = "client" // no Rust query engine: runs through the pg driver adapter (smaller, simpler on Vercel)
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Supabase pooled connection (port 6543)
+  directUrl = env("DIRECT_URL") // Supabase direct connection (port 5432), used for migrations
 }
 
 model Product {
-  id          String   @id @default(uuid())
+  id          String      @id @default(uuid())
   name        String
   description String?
-  price       Decimal  @db.Decimal(10, 2)
+  price       Decimal     @db.Decimal(10, 2)
   imageUrl    String?
-  flavor      String   @unique
-  stock       Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  flavor      String      @unique
+  stock       Int         @default(0)
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
   orderItems  OrderItem[]
 }
 
+// status: pending -> paid | cancelled | refunded | review
 model Order {
-  id            String    @id @default(uuid())
-  userId        String
-  total         Decimal   @db.Decimal(10, 2)
-  status        String    @default("pending")
-  stripeSessionId String?   @unique
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  orderItems    OrderItem[]
+  id              String      @id @default(uuid())
+  userId          String // the anonymous guest cookie
+  ipHash          String? // salted hash of the visitor's IP, never the IP itself
+  total           Decimal     @db.Decimal(10, 2)
+  status          String      @default("pending")
+  note            String? // why an order was refunded or needs review
+  stripeSessionId String?     @unique
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  orderItems      OrderItem[]
+
+  @@index([userId, status])
+  @@index([ipHash, status])
+  @@index([createdAt])
 }
 
 model OrderItem {
-  id        String   @id @default(uuid())
+  id        String  @id @default(uuid())
   orderId   String
   productId String
   quantity  Int
-  price     Decimal  @db.Decimal(10, 2)
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id])
+  price     Decimal @db.Decimal(10, 2)
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
 
   @@index([orderId])
   @@index([productId])
+}
+
+// Stripe event ids we have already handled, so a retried webhook never runs twice
+model WebhookEvent {
+  id        String   @id
+  type      String
+  createdAt DateTime @default(now())
 }

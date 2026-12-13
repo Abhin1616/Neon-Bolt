@@ -1,4 +1,6 @@
-const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000";
+// The site and the API share one address (on Vercel directly, locally through the Vite proxy),
+// so requests are same-origin and the guest cookie always arrives.
+const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 async function request(path: string, options: RequestInit = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -7,7 +9,7 @@ async function request(path: string, options: RequestInit = {}) {
       "Content-Type": "application/json",
       ...options.headers,
     },
-    credentials: "include", // sends the guest_session cookie
+    credentials: "same-origin", // sends the guest cookie
   });
 
   if (!res.ok) {
@@ -22,6 +24,7 @@ export const api = {
   getProducts: () => request("/api/products"),
   getProduct: (id: string) => request(`/api/products/${id}`),
   getOrders: () => request("/api/orders"),
+  getLimits: (): Promise<{ used: number; limit: number }> => request("/api/limits"),
   getOrder: (id: string) => request(`/api/orders/${id}`),
   createCheckout: (body: { items: { productId: string; quantity: number }[] }) =>
     request("/api/checkout", {

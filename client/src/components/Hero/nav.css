@@ -21,7 +21,7 @@
 /* once the visitor is past the hero, a dark blurred bar keeps the links readable over any section */
 .on-block #hero .nav.nav-float,
 .on-lineup #hero .nav.nav-float {
-    background: rgba(10, 11, 13, 0.72);
+    background: rgba(10, 11, 13, 0.94);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border-bottom-color: rgba(255, 255, 255, 0.08);

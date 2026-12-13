@@ -14,7 +14,7 @@ const OFFER_PRICE = 249 // $2.49 per can once the order has 4+ cans
 const SHIPPING = 499 // cents, charged below the 4-can offer
 const MAX_PER_FLAVOR = 4
 const MAX_CANS_PER_ORDER = 16
-const MAX_ORDERS_PER_SESSION = 5
+const MAX_ORDERS = 5 // shown until the server answers; the server's number wins
 const HOLD_DELAY = 420
 const HOLD_EVERY = 75
 const REVEAL_STAGGER = 0.1
@@ -135,6 +135,7 @@ export function Order() {
   const [orderError, setOrderError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [ordersUsed, setOrdersUsed] = useState<number | null>(null)
+  const [ordersLimit, setOrdersLimit] = useState(MAX_ORDERS)
   const [orderLimitLoadFailed, setOrderLimitLoadFailed] = useState(false)
 
   // Fetch real product data from the backend.
@@ -159,13 +160,16 @@ export function Order() {
       })
   }, [])
 
-  // Load the server-side guest-session order count so the checkout button can reflect the cap.
+  // How many of their orders this visitor has used (the server counts paid orders only).
   useEffect(() => {
     api
-      .getOrders()
-      .then((orders: unknown[]) => setOrdersUsed(orders.length))
+      .getLimits()
+      .then(({ used, limit }) => {
+        setOrdersUsed(used)
+        setOrdersLimit(limit)
+      })
       .catch((err: unknown) => {
-        console.warn('Could not load guest order count:', err)
+        console.warn('Could not load the order limit:', err)
         setOrderLimitLoadFailed(true)
       })
   }, [])
@@ -218,7 +222,7 @@ export function Order() {
 
   const cans = qty.reduce((a, b) => a + b, 0)
   const offerApplied = cans >= OFFER_AT
-  const orderLimitReached = ordersUsed !== null && ordersUsed >= MAX_ORDERS_PER_SESSION
+  const orderLimitReached = ordersUsed !== null && ordersUsed >= ordersLimit
 
   // Totals from the backend prices
   let subtotal = 0
@@ -279,24 +283,37 @@ export function Order() {
 
   const nice = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 
+  // The line under the table: what the next few cans do to the price.
+  const regularCents = Math.round((products.get(FLAVORS[0].id)?.price ?? 2.99) * 100)
+  const totalFor = (n: number) => (n >= OFFER_AT ? n * OFFER_PRICE : n * regularCents + SHIPPING)
+  const canWord = (n: number) => (n === 1 ? 'can' : 'cans')
+  const nudge = () => {
+    if (cans === 0) return 'Add a flavor to get started.'
+    if (offerApplied) return `Offer applied: ${fmt(OFFER_PRICE)} per can, and shipping is free.`
+    const more = OFFER_AT - cans
+    const now = totalFor(cans)
+    const at = totalFor(OFFER_AT)
+    // with 2 or 3 cans the full 4 cans actually cost less than where you are now
+    if (now > at) return `Add ${more} more ${canWord(more)} and the total drops by ${fmt(now - at)}.`
+    return `Add ${more} more ${canWord(more)} for ${fmt(OFFER_PRICE)} per can and free shipping.`
+  }
+
   const message = orderLimitLoadFailed
-    ? 'Could not check the guest order limit. Refresh and try again.'
+    ? 'Could not check your order limit. Refresh and try again.'
     : ordersUsed === null
-      ? 'Checking guest order limit…'
+      ? 'Checking your order limit…'
       : orderLimitReached
-        ? 'Guest-session order limit reached.'
-        : cans === 0
-          ? 'Add a flavor to get started.'
-          : !offerApplied
-            ? `Add ${OFFER_AT - cans} more cans to unlock ${fmt(OFFER_PRICE)} per can and free shipping.`
-            : '4-can offer applied.'
+        ? `You have used all ${ordersLimit} of your orders.`
+        : nudge()
 
   return (
     <section ref={rootRef} id="order" className="order">
       <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
-          Any mix. {fmt(Math.round((products.get(FLAVORS[0].id)?.price ?? 2.99) * 100))} per can; {fmt(OFFER_PRICE)} per can on {OFFER_AT}+ cans. Free shipping on {OFFER_AT}+. Max {MAX_PER_FLAVOR} per flavor, {MAX_CANS_PER_ORDER} per order.
+          Any mix of flavors. {fmt(regularCents)} each, or {fmt(OFFER_PRICE)} each from {OFFER_AT} cans. Shipping is free
+          from {OFFER_AT} cans, otherwise {fmt(SHIPPING)}. Up to {MAX_PER_FLAVOR} of one flavor and {MAX_CANS_PER_ORDER} cans
+          per order.
         </p>
         {orderError && <p className="order__error">{orderError}</p>}
         {loadError && <p className="order__error">Could not load prices. Refresh the page.</p>}
@@ -402,6 +419,17 @@ export function Order() {
           <div className="order__total">
             <span>Total</span>
             <Money cents={total} className="order__amount" />
+          </div>
+          <div className="order__limit" aria-label={ordersUsed === null ? 'Orders used' : `Orders used: ${ordersUsed} of ${ordersLimit}`}>
+            <span>Orders used</span>
+            <span className="order__ticks" aria-hidden="true">
+              {Array.from({ length: ordersLimit }, (_, i) => (
+                <i key={i} className={ordersUsed !== null && i < ordersUsed ? 'is-used' : ''} />
+              ))}
+            </span>
+            <b>
+              {ordersUsed ?? '–'} / {ordersLimit}
+            </b>
           </div>
           <p className="order__msg" aria-live="polite">
             {message}

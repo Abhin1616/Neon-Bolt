@@ -1,376 +1,210 @@
-import { Router, Request, Response, NextFunction } from "express";
-import express from "express";
-import { PrismaClient } from "@prisma/client";
-import Stripe from "stripe";
-import { createOrderSchema, MAX_CANS_PER_ORDER, MAX_CANS_PER_FLAVOR } from "../middleware/orderCaps";
-import { orderRateLimitMiddleware, checkoutRateLimitMiddleware } from "../middleware/rateLimit";
-import { sessionMiddleware } from "../middleware/session";
+import { Router } from 'express'
+import type Stripe from 'stripe'
+import { z } from 'zod'
+import { appUrl } from '../lib/config'
+import { prisma } from '../lib/db'
+import { HttpError } from '../lib/errors'
+import { getStripe } from '../lib/stripe'
+import {
+  CHECKOUT_EXPIRES_MINUTES,
+  MAX_CANS_PER_FLAVOR,
+  MAX_CANS_PER_ORDER,
+  MAX_CHECKOUT_STARTS_PER_HOUR_PER_IP,
+  MAX_CHECKOUT_STARTS_PER_HOUR_PER_PERSON,
+  MAX_PAID_ORDERS,
+  OFFER_AT,
+  OFFER_PRICE_CENTS,
+  SHIPPING_CENTS,
+} from '../lib/rules'
 
-const router = Router();
-const prisma = new PrismaClient();
+const router = Router()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2026-11-18.endive",
-});
+// Orders that count as "placed". A 'review' order was paid but needs a human look, so it still counts.
+export const PLACED = ['paid', 'review']
 
-const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
+const checkoutBody = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(MAX_CANS_PER_FLAVOR),
+      }),
+    )
+    .min(1)
+    .max(20),
+})
 
-// Mixed-flavor offer and shipping rules. Keep these in sync with Order.tsx.
-const OFFER_AT = 4;
-const OFFER_PRICE_CENTS = 249;
-const FREE_SHIPPING_AT = 4;
-const SHIPPING_CENTS = 499;
+const orderSelect = {
+  id: true,
+  total: true,
+  status: true,
+  createdAt: true,
+  orderItems: { select: { quantity: true, price: true, product: { select: { name: true, flavor: true } } } },
+} as const
 
-// In-memory store for processed webhook event IDs (idempotency)
-// In production, use Redis or a database table
-const processedWebhookEvents = new Set<string>();
-
-// GET /api/orders - list user's orders
-router.get("/orders", sessionMiddleware, async (req: Request, res: Response) => {
-  const sessionId = req.sessionId;
-  if (!sessionId) {
-    res.status(400).json({ error: "Missing session" });
-    return;
-  }
-
+// Your placed orders. The site uses the length of this list for the "orders used" counter,
+// so abandoned and cancelled checkouts are deliberately not in it.
+router.get('/orders', async (req, res) => {
   const orders = await prisma.order.findMany({
-    where: { userId: sessionId },
-    include: {
-      orderItems: {
-        include: { product: true },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  res.json(orders);
-});
+    where: { userId: req.guestId, status: { in: PLACED } },
+    select: orderSelect,
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  })
+  res.set('Cache-Control', 'no-store')
+  res.json(orders)
+})
 
-// GET /api/orders/:id - get order status
-router.get("/orders/:id", sessionMiddleware, async (req: Request, res: Response) => {
-  const sessionId = req.sessionId;
-  if (!sessionId) {
-    res.status(400).json({ error: "Missing session" });
-    return;
-  }
+// "0 / 5" on the order form
+router.get('/limits', async (req, res) => {
+  const used = await placedCount(prisma, req.guestId, req.ipHash)
+  res.set('Cache-Control', 'no-store')
+  res.json({ used: Math.min(used, MAX_PAID_ORDERS), limit: MAX_PAID_ORDERS })
+})
 
-  const order = await prisma.order.findFirst({
-    where: { id: String(req.params.id), userId: sessionId },
-    include: {
-      orderItems: {
-        include: { product: true },
-      },
-    },
-  });
-  if (!order) {
-    res.status(404).json({ error: "Order not found" });
-    return;
-  }
-  res.json(order);
-});
+router.get('/orders/:id', async (req, res) => {
+  const id = String(req.params.id)
+  if (!UUID.test(id)) throw new HttpError(404, 'NOT_FOUND', 'Order not found')
+  const order = await prisma.order.findFirst({ where: { id, userId: req.guestId }, select: orderSelect })
+  if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found')
+  res.set('Cache-Control', 'no-store')
+  res.json(order)
+})
 
-// POST /api/checkout - create pending order + Stripe Checkout Session
-router.post(
-  "/checkout",
-  sessionMiddleware,
-  checkoutRateLimitMiddleware,
-  async (req: Request, res: Response, next: NextFunction) => {
-    await orderRateLimitMiddleware(req, res, next);
-  },
-  async (req: Request, res: Response) => {
-    const sessionId = req.sessionId;
-    if (!sessionId) {
-      res.status(400).json({ error: "Missing session" });
-      return;
-    }
+// How many orders count against this visitor: the higher of their cookie's count and their network's count.
+export async function placedCount(db: Pick<typeof prisma, 'order'>, guestId: string, ipHash: string): Promise<number> {
+  const [byCookie, byIp] = await Promise.all([
+    db.order.count({ where: { userId: guestId, status: { in: PLACED } } }),
+    db.order.count({ where: { ipHash, status: { in: PLACED } } }),
+  ])
+  return Math.max(byCookie, byIp)
+}
 
-    // Validate request body
-    const parsed = createOrderSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: "Invalid order data",
-        details: parsed.error.flatten().fieldErrors,
-      });
-      return;
-    }
+// Postgres advisory locks make "check the limit, then create the order" one indivisible step per person.
+async function lock(tx: Pick<typeof prisma, '$executeRaw'>, keys: string[]) {
+  for (const k of [...keys].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${k}))`
+}
 
-    const items = parsed.data.items;
+router.post('/checkout', async (req, res) => {
+  const parsed = checkoutBody.safeParse(req.body)
+  if (!parsed.success) throw new HttpError(400, 'INVALID_ORDER', 'Invalid order.')
 
-    // Check total cans per order
-    const totalCans = items.reduce((sum, item) => sum + item.quantity, 0);
-    if (totalCans > MAX_CANS_PER_ORDER) {
-      res.status(400).json({
-        error: "Order too large",
-        message: `Maximum ${MAX_CANS_PER_ORDER} cans per order. You requested ${totalCans}.`,
-      });
-      return;
-    }
+  // merge repeated products, then check the caps on the merged quantities
+  const wanted = new Map<string, number>()
+  for (const it of parsed.data.items) wanted.set(it.productId, (wanted.get(it.productId) ?? 0) + it.quantity)
+  const totalCans = [...wanted.values()].reduce((a, b) => a + b, 0)
+  if (totalCans > MAX_CANS_PER_ORDER)
+    throw new HttpError(400, 'TOO_MANY_CANS', `Maximum ${MAX_CANS_PER_ORDER} cans per order.`)
+  for (const q of wanted.values())
+    if (q > MAX_CANS_PER_FLAVOR)
+      throw new HttpError(400, 'TOO_MANY_OF_FLAVOR', `Maximum ${MAX_CANS_PER_FLAVOR} cans of any one flavor.`)
 
-    // Fetch products server-side to validate and calculate prices
-    const productIds = items.map((item) => item.productId);
-    const products = await prisma.product.findMany({
-      where: { id: { in: productIds }, isActive: true },
-    });
+  const products = await prisma.product.findMany({ where: { id: { in: [...wanted.keys()] }, isActive: true } })
+  if (products.length !== wanted.size) throw new HttpError(400, 'UNKNOWN_PRODUCT', 'One of those flavors is not available.')
+  for (const p of products)
+    if (p.stock < wanted.get(p.id)!) throw new HttpError(409, 'OUT_OF_STOCK', `${p.name} is out of stock.`)
 
-    if (products.length !== productIds.length) {
-      res.status(400).json({ error: "One or more products not found or inactive" });
-      return;
-    }
+  // prices and shipping are decided here, never taken from the browser
+  const offer = totalCans >= OFFER_AT
+  const shippingCents = offer ? 0 : SHIPPING_CENTS
+  const lines = products.map((p) => {
+    const regular = Math.round(p.price.toNumber() * 100)
+    return { product: p, quantity: wanted.get(p.id)!, unitCents: offer ? Math.min(regular, OFFER_PRICE_CENTS) : regular }
+  })
+  const totalCents = lines.reduce((s, l) => s + l.unitCents * l.quantity, 0) + shippingCents
 
-    const productMap = new Map(products.map((p) => [p.id, p]));
-    const offerApplied = totalCans >= OFFER_AT;
+  const { guestId, ipHash } = req
+  const { order, oldSessionIds } = await prisma.$transaction(async (tx) => {
+    await lock(tx, [`g:${guestId}`, `i:${ipHash}`])
 
-    // The offer covers every flavor in a qualifying mixed cart.
-    const flavorCounts = new Map<string, number>();
-    const unitPriceCentsByProduct = new Map<string, number>();
-    let serverSubtotalCents = 0;
-    const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
+    if ((await placedCount(tx, guestId, ipHash)) >= MAX_PAID_ORDERS)
+      throw new HttpError(429, 'ORDER_LIMIT', `Order limit reached (${MAX_PAID_ORDERS} orders per person).`)
 
-    for (const item of items) {
-      const product = productMap.get(item.productId);
-      if (!product) {
-        res.status(400).json({ error: `Product ${item.productId} not found` });
-        return;
-      }
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000)
+    const startsByPerson = await tx.order.count({ where: { userId: guestId, createdAt: { gte: hourAgo } } })
+    const startsByIp = await tx.order.count({ where: { ipHash, createdAt: { gte: hourAgo } } })
+    if (startsByPerson >= MAX_CHECKOUT_STARTS_PER_HOUR_PER_PERSON || startsByIp >= MAX_CHECKOUT_STARTS_PER_HOUR_PER_IP)
+      throw new HttpError(429, 'TOO_FAST', 'Too many checkouts started. Try again in a while.')
 
-      if (product.stock < item.quantity) {
-        res.status(400).json({
-          error: `Insufficient stock for ${product.name}`,
-        });
-        return;
-      }
+    // a visitor has one open checkout at a time: a new one replaces the old
+    const stale = await tx.order.findMany({
+      where: { userId: guestId, status: 'pending' },
+      select: { id: true, stripeSessionId: true },
+    })
+    if (stale.length)
+      await tx.order.updateMany({
+        where: { id: { in: stale.map((s) => s.id) }, status: 'pending' },
+        data: { status: 'cancelled', note: 'replaced by a newer checkout' },
+      })
 
-      const current = flavorCounts.get(item.productId) || 0;
-      flavorCounts.set(item.productId, current + item.quantity);
-
-      const regularUnitPriceCents = Math.round(product.price.toNumber() * 100);
-      const chargedUnitPriceCents = offerApplied ? OFFER_PRICE_CENTS : regularUnitPriceCents;
-      unitPriceCentsByProduct.set(item.productId, chargedUnitPriceCents);
-      serverSubtotalCents += chargedUnitPriceCents * item.quantity;
-
-      lineItems.push({
-        price_data: {
-          currency: "usd",
-          product_data: {
-            name: product.name,
-            description: product.description ?? undefined,
-            images: product.imageUrl ? [new URL(product.imageUrl, FRONTEND_URL).toString()] : [],
-          },
-          unit_amount: chargedUnitPriceCents,
-        },
-        quantity: item.quantity,
-      });
-    }
-
-    // Check per-flavor caps
-    for (const [, count] of flavorCounts.entries()) {
-      if (count > MAX_CANS_PER_FLAVOR) {
-        res.status(400).json({
-          error: "Too many of one flavor",
-          message: `Maximum ${MAX_CANS_PER_FLAVOR} cans of any single flavor per order.`,
-        });
-        return;
-      }
-    }
-
-    // Shipping is decided here, on the server, from the number of cans.
-    const shippingCents = totalCans >= FREE_SHIPPING_AT ? 0 : SHIPPING_CENTS;
-
-    // If this visitor already has an unpaid checkout open, close it and start a fresh one.
-    // (The cart may have changed since, so the old session must not be reused.)
-    const existingOrder = await prisma.order.findFirst({
-      where: {
-        userId: sessionId,
-        status: "pending",
-        stripeSessionId: { not: null },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    if (existingOrder?.stripeSessionId) {
-      try {
-        const old = await stripe.checkout.sessions.retrieve(existingOrder.stripeSessionId);
-        if (old.status === "open") await stripe.checkout.sessions.expire(old.id);
-      } catch (err) {
-        console.warn("Could not expire the old checkout session:", err);
-      }
-      // only if it is still pending: a payment that just went through must stay paid
-      await prisma.order.updateMany({
-        where: { id: existingOrder.id, status: "pending" },
-        data: { status: "cancelled" },
-      });
-    }
-
-    // Create the order (pending)
-    const order = await prisma.order.create({
+    const created = await tx.order.create({
       data: {
-        userId: sessionId,
-        total: (serverSubtotalCents + shippingCents) / 100,
-        status: "pending",
+        userId: guestId,
+        ipHash,
+        total: totalCents / 100,
+        status: 'pending',
         orderItems: {
-          create: items.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            price: unitPriceCentsByProduct.get(item.productId)! / 100,
-          })),
+          create: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity, price: l.unitCents / 100 })),
         },
       },
-      include: {
-        orderItems: {
-          include: { product: true },
-        },
-      },
-    });
+    })
+    return { order: created, oldSessionIds: stale.map((s) => s.stripeSessionId).filter((x): x is string => !!x) }
+  })
 
-    // Create Stripe Checkout Session
-    const checkoutSession = await stripe.checkout.sessions.create({
-      line_items: lineItems,
-      mode: "payment",
+  const stripe = getStripe()
+  const base = appUrl()
+  const publicSite = !/localhost|127\.0\.0\.1/.test(base) // Stripe cannot fetch images from localhost
+  let session: Stripe.Checkout.Session
+  try {
+    session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      client_reference_id: order.id,
+      expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_EXPIRES_MINUTES * 60,
+      line_items: lines.map((l) => ({
+        quantity: l.quantity,
+        price_data: {
+          currency: 'usd',
+          unit_amount: l.unitCents,
+          product_data: {
+            name: l.product.name,
+            description: l.product.description ?? undefined,
+            images: publicSite && l.product.imageUrl ? [new URL(l.product.imageUrl, base).toString()] : undefined,
+          },
+        },
+      })),
       shipping_options: [
         {
           shipping_rate_data: {
-            type: "fixed_amount",
-            fixed_amount: { amount: shippingCents, currency: "usd" },
-            display_name: shippingCents === 0 ? "Free shipping" : "Standard shipping",
+            type: 'fixed_amount',
+            fixed_amount: { amount: shippingCents, currency: 'usd' },
+            display_name: shippingCents === 0 ? 'Free shipping' : 'Standard shipping',
           },
         },
       ],
-      success_url: `${FRONTEND_URL}/order-success?orderId=${order.id}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${FRONTEND_URL}/order-cancel?orderId=${order.id}`,
-      metadata: {
-        orderId: order.id,
-        userId: sessionId,
-      },
-    });
-
-    // Update order with Stripe session ID
-    await prisma.order.update({
-      where: { id: order.id },
-      data: { stripeSessionId: checkoutSession.id },
-    });
-
-    res.status(201).json({
-      orderId: order.id,
-      checkoutUrl: checkoutSession.url!,
-      status: order.status,
-    });
-  }
-);
-
-// POST /api/webhooks/stripe - Stripe webhook handler (idempotent)
-// NOTE: This route handler must be registered BEFORE express.json() in server/index.ts
-// so that req.body remains a raw Buffer for signature verification.
-export const webhookHandler = async (req: Request, res: Response) => {
-  const sigHeader = req.headers["stripe-signature"];
-  const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-  if (!webhookSecret) {
-    res.status(500).json({ error: "Webhook secret not configured" });
-    return;
-  }
-
-  if (!sig) {
-    res.status(400).json({ error: "Missing stripe-signature header" });
-    return;
-  }
-
-  let event: Stripe.Event;
-
-  try {
-    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+      metadata: { orderId: order.id },
+      payment_intent_data: { metadata: { orderId: order.id } },
+      success_url: `${base}/order-success?orderId=${order.id}`,
+      cancel_url: `${base}/order-cancel?orderId=${order.id}`,
+    })
   } catch (err) {
-    console.error("Webhook signature verification failed:", err);
-    res.status(400).json({ error: "Invalid signature" });
-    return;
+    console.error('Stripe could not create the checkout session:', err)
+    await prisma.order.updateMany({ where: { id: order.id, status: 'pending' }, data: { status: 'cancelled', note: 'stripe error' } })
+    throw new HttpError(502, 'PAYMENT_UNAVAILABLE', 'Payments are unavailable right now. Please try again.')
   }
 
-  // Idempotency: skip if we already processed this event
-  if (processedWebhookEvents.has(event.id)) {
-    res.json({ received: true });
-    return;
-  }
+  await prisma.order.update({ where: { id: order.id }, data: { stripeSessionId: session.id } })
 
-  try {
-    switch (event.type) {
-      case "checkout.session.completed":
-      case "checkout.session.async_payment_succeeded": {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const orderId = session.metadata?.orderId;
-        const userId = session.metadata?.userId;
-
-        if (orderId && userId && session.payment_status === "paid" && session.currency === "usd" && session.amount_total !== null) {
-          await prisma.$transaction(async (tx) => {
-            const order = await tx.order.findFirst({
-              where: { id: orderId, userId, stripeSessionId: session.id, status: "pending" },
-            });
-            if (!order || Math.round(order.total.toNumber() * 100) !== session.amount_total) return;
-
-            const transitioned = await tx.order.updateMany({
-              where: { id: orderId, userId, stripeSessionId: session.id, status: "pending" },
-              data: { status: "paid" },
-            });
-            if (transitioned.count === 0) return;
-
-            const paidItems = await tx.orderItem.findMany({ where: { orderId } });
-            await Promise.all(
-              paidItems.map((item) =>
-                tx.product.update({
-                  where: { id: item.productId },
-                  data: { stock: { decrement: item.quantity } },
-                })
-              )
-            );
-          });
-        }
-        break;
-      }
-
-      case "checkout.session.expired": {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const orderId = session.metadata?.orderId;
-
-        if (orderId) {
-          // never overwrite a paid order
-          await prisma.order.updateMany({
-            where: { id: orderId, status: "pending" },
-            data: { status: "cancelled" },
-          });
-        }
-        break;
-      }
-
-      case "checkout.session.async_payment_failed": {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const orderId = session.metadata?.orderId;
-        if (orderId) {
-          await prisma.order.updateMany({
-            where: { id: orderId, stripeSessionId: session.id, status: "pending" },
-            data: { status: "cancelled" },
-          });
-        }
-        break;
-      }
-
-      default:
-        // Ignore other event types
-        break;
+  // close the checkouts this one replaced (best effort: if one was paid in this instant the webhook refunds it)
+  for (const id of oldSessionIds) {
+    try {
+      await stripe.checkout.sessions.expire(id)
+    } catch {
+      /* already completed or expired */
     }
-
-    // Mark event as processed
-    processedWebhookEvents.add(event.id);
-
-    // Cleanup old event IDs to prevent unbounded growth
-    if (processedWebhookEvents.size > 10000) {
-      const events = Array.from(processedWebhookEvents);
-      processedWebhookEvents.clear();
-      events.slice(-5000).forEach((id) => processedWebhookEvents.add(id));
-    }
-
-    res.json({ received: true });
-  } catch (err) {
-    console.error("Webhook handler error:", err);
-    res.status(500).json({ error: "Webhook handler failed" });
   }
-};
 
-export default router;
+  res.status(201).json({ orderId: order.id, checkoutUrl: session.url, status: 'pending' })
+})
+
+export default router
