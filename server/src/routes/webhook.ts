@@ -2,7 +2,7 @@ import type { Request, Response } from 'express'
 import type Stripe from 'stripe'
 import { prisma } from '../lib/db'
 import { getStripe } from '../lib/stripe'
-import { MAX_PAID_ORDERS } from '../lib/rules'
+import { MAX_PAID_ORDERS, ORDER_WINDOW_MINUTES } from '../lib/rules'
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
 
@@ -55,9 +55,10 @@ async function onPaid(event: Stripe.Event, session: Stripe.Checkout.Session): Pr
       // Backstop for the order limit: several checkouts can be open at once from one network (each from a new
       // cookie), so the limit is checked again here, under the same locks the checkout uses.
       for (const k of [`g:${order.userId}`, `i:${order.ipHash}`].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${k}))`
+      const since = new Date(Date.now() - ORDER_WINDOW_MINUTES * 60 * 1000)
       const [byCookie, byIp] = await Promise.all([
-        tx.order.count({ where: { userId: order.userId, status: { in: ['paid', 'review'] } } }),
-        order.ipHash ? tx.order.count({ where: { ipHash: order.ipHash, status: { in: ['paid', 'review'] } } }) : 0,
+        tx.order.count({ where: { userId: order.userId, status: { in: ['paid', 'review'] }, updatedAt: { gte: since } } }),
+        order.ipHash ? tx.order.count({ where: { ipHash: order.ipHash, status: { in: ['paid', 'review'] }, updatedAt: { gte: since } } }) : 0,
       ])
       if (Math.max(byCookie, byIp) >= MAX_PAID_ORDERS) return refund(`order limit reached (${MAX_PAID_ORDERS} orders)`)
 

@@ -24,7 +24,7 @@ export const api = {
   getProducts: () => request("/api/products"),
   getProduct: (id: string) => request(`/api/products/${id}`),
   getOrders: () => request("/api/orders"),
-  getLimits: (): Promise<{ used: number; limit: number }> => request("/api/limits"),
+  getLimits: (): Promise<{ used: number; limit: number; resetsInMinutes?: number }> => request("/api/limits"),
   getOrder: (id: string) => request(`/api/orders/${id}`),
   createCheckout: (body: { items: { productId: string; quantity: number }[] }) =>
     request("/api/checkout", {

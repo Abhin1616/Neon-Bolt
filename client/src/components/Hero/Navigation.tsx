@@ -11,6 +11,14 @@ const LINKS = [
 export function Navigation() {
   // which section is under the middle of the screen (marks the matching link)
   const [current, setCurrent] = useState<string | null>(null)
+  const [open, setOpen] = useState(false) // the phone menu
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
 
   useEffect(() => {
     const ids = ['ingredients', 'flavors', 'order']
@@ -38,7 +46,7 @@ export function Navigation() {
   }, [])
 
   return (
-    <nav className="nav nav-float" aria-label="Main navigation">
+    <nav className={`nav nav-float${open ? ' is-open' : ''}`} aria-label="Main navigation">
       <div className="nav-inner">
         <button
           type="button"
@@ -63,7 +71,38 @@ export function Navigation() {
         </div>
 
         {/* the Order pill is a link: Hero.tsx glides to the order section when it is clicked */}
-        <a href="#order" className={`btn order${current === 'order' ? ' is-current' : ''}`}>
+        <div className="nav-end">
+          <a href="#order" className={`btn order nav-order-bar${current === 'order' ? ' is-current' : ''}`} onClick={() => setOpen(false)}>
+            Order
+          </a>
+
+          {/* phones: the links and Order move into this menu, so the bar is only the logo and the menu button */}
+          <button
+            type="button"
+            className="nav-burger"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            aria-expanded={open}
+            aria-controls="nav-sheet"
+            onClick={() => setOpen((v) => !v)}
+          >
+            <span />
+            <span />
+          </button>
+        </div>
+      </div>
+
+      <div id="nav-sheet" className="nav-sheet" hidden={!open}>
+        {LINKS.map((link) => (
+          <a
+            key={link.label}
+            href={link.href}
+            className={`nav-sheet-link${current === link.id ? ' is-current' : ''}`}
+            onClick={() => setOpen(false)}
+          >
+            {link.label}
+          </a>
+        ))}
+        <a href="#order" className={`nav-sheet-order${current === 'order' ? ' is-current' : ''}`} onClick={() => setOpen(false)}>
           Order
         </a>
       </div>

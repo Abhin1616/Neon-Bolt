@@ -170,6 +170,7 @@ export function Order() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null) // what became of the last checkout
   const [ordersUsed, setOrdersUsed] = useState<number | null>(null)
   const [ordersLimit, setOrdersLimit] = useState(MAX_ORDERS)
+  const [resetsIn, setResetsIn] = useState(0) // minutes until an order ages out, shown when the limit is reached
   const [orderLimitLoadFailed, setOrderLimitLoadFailed] = useState(false)
 
   // Fetch real product data from the backend.
@@ -198,7 +199,8 @@ export function Order() {
   const loadLimits = useCallback(() => {
     api
       .getLimits()
-      .then(({ used, limit }) => {
+      .then(({ used, limit, resetsInMinutes }) => {
+        setResetsIn(resetsInMinutes ?? 0)
         setOrdersUsed(used)
         setOrdersLimit(limit)
         setOrderLimitLoadFailed(false)
@@ -373,7 +375,7 @@ export function Order() {
     : ordersUsed === null
       ? 'Checking your order limit…'
       : orderLimitReached
-        ? `You have used all ${ordersLimit} of your orders.`
+        ? `You have used all ${ordersLimit} orders for now. ${resetsIn > 0 ? `Try again in about ${resetsIn} ${resetsIn === 1 ? 'minute' : 'minutes'}.` : 'Try again in a little while.'}`
         : nudge()
 
   return (

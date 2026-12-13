@@ -200,9 +200,29 @@ async function main() {
     assert.equal(sixth.status, 429)
     assert.equal(sixth.body.code, 'ORDER_LIMIT')
     assert.equal((await v.call('/api/orders')).body.length, 5)
-    assert.deepEqual((await v.call('/api/limits')).body, { used: 5, limit: 5 })
+    assert.deepEqual((await v.call('/api/limits')).body, { used: 5, limit: 5, resetsInMinutes: 60 })
     // a different person (other cookie, other network) is fine
     assert.equal((await checkout(visitor(), [[blue, 1]])).status, 201)
+  })
+
+  await test('after an hour the limit lifts: old orders stop counting', async () => {
+    const v = visitor('198.51.100.9') // its own network, so other tests' orders are not counted
+    const ids: string[] = []
+    for (let i = 0; i < 5; i++) {
+      const r = await checkout(v, [[blue, 1]])
+      await send('checkout.session.completed', await paidSession(r.body.orderId))
+      ids.push(r.body.orderId)
+    }
+    assert.equal((await checkout(v, [[blue, 1]])).status, 429)
+    const limits = (await v.call('/api/limits')).body
+    assert.ok(limits.resetsInMinutes > 0 && limits.resetsInMinutes <= 60)
+    // make the oldest order 61 minutes old: one slot opens, and only one
+    await prisma.order.update({ where: { id: ids[0] }, data: { updatedAt: new Date(Date.now() - 61 * 60_000) } })
+    assert.equal((await v.call('/api/limits')).body.used, 4)
+    const again = await checkout(v, [[blue, 1]])
+    assert.equal(again.status, 201)
+    assert.equal(await send('checkout.session.completed', await paidSession(again.body.orderId)), 200)
+    assert.equal((await checkout(v, [[blue, 1]])).status, 429) // back at 5 within the hour
   })
 
   await test('10 checkouts fired at once leave exactly one open, and the 11th start in an hour is refused', async () => {
@@ -219,11 +239,11 @@ async function main() {
 
   await test('the counter starts at 0 / 5 and follows paid orders only', async () => {
     const v = visitor()
-    assert.deepEqual((await v.call('/api/limits')).body, { used: 0, limit: 5 })
+    assert.deepEqual((await v.call('/api/limits')).body, { used: 0, limit: 5, resetsInMinutes: 0 })
     const r = await checkout(v, [[classic, 1]])
-    assert.deepEqual((await v.call('/api/limits')).body, { used: 0, limit: 5 }) // pending does not count
+    assert.deepEqual((await v.call('/api/limits')).body, { used: 0, limit: 5, resetsInMinutes: 0 }) // pending does not count
     await send('checkout.session.completed', await paidSession(r.body.orderId))
-    assert.deepEqual((await v.call('/api/limits')).body, { used: 1, limit: 5 })
+    assert.deepEqual((await v.call('/api/limits')).body, { used: 1, limit: 5, resetsInMinutes: 0 })
   })
 
   await test('clearing the cookie does not reset the limit: the network is counted too', async () => {
@@ -235,7 +255,8 @@ async function main() {
       assert.equal(await send('checkout.session.completed', await paidSession(r.body.orderId)), 200)
     }
     const fresh = visitor(ip)
-    assert.deepEqual((await fresh.call('/api/limits')).body, { used: 5, limit: 5 })
+    const lim = (await fresh.call('/api/limits')).body
+    assert.equal(lim.used, 5)
     const r = await checkout(fresh, [[blue, 1]])
     assert.equal(r.status, 429)
     assert.equal(r.body.code, 'ORDER_LIMIT')

@@ -12,6 +12,7 @@ import {
   MAX_CHECKOUT_STARTS_PER_HOUR_PER_IP,
   MAX_CHECKOUT_STARTS_PER_HOUR_PER_PERSON,
   MAX_PAID_ORDERS,
+  ORDER_WINDOW_MINUTES,
   OFFER_AT,
   OFFER_PRICE_CENTS,
   SHIPPING_CENTS,
@@ -60,7 +61,8 @@ router.get('/orders', async (req, res) => {
 router.get('/limits', async (req, res) => {
   const used = await placedCount(prisma, req.guestId, req.ipHash)
   res.set('Cache-Control', 'no-store')
-  res.json({ used: Math.min(used, MAX_PAID_ORDERS), limit: MAX_PAID_ORDERS })
+  const resetsInMinutes = used >= MAX_PAID_ORDERS ? await minutesUntilFree(req.guestId, req.ipHash) : 0
+  res.json({ used: Math.min(used, MAX_PAID_ORDERS), limit: MAX_PAID_ORDERS, resetsInMinutes })
 })
 
 router.get('/orders/:id', async (req, res) => {
@@ -73,12 +75,27 @@ router.get('/orders/:id', async (req, res) => {
 })
 
 // How many orders count against this visitor: the higher of their cookie's count and their network's count.
+// Only orders paid within the last ORDER_WINDOW_MINUTES count (updatedAt is when the order last changed, i.e. when it was paid).
+export const windowStart = () => new Date(Date.now() - ORDER_WINDOW_MINUTES * 60 * 1000)
+
 export async function placedCount(db: Pick<typeof prisma, 'order'>, guestId: string, ipHash: string): Promise<number> {
+  const since = windowStart()
   const [byCookie, byIp] = await Promise.all([
-    db.order.count({ where: { userId: guestId, status: { in: PLACED } } }),
-    db.order.count({ where: { ipHash, status: { in: PLACED } } }),
+    db.order.count({ where: { userId: guestId, status: { in: PLACED }, updatedAt: { gte: since } } }),
+    db.order.count({ where: { ipHash, status: { in: PLACED }, updatedAt: { gte: since } } }),
   ])
   return Math.max(byCookie, byIp)
+}
+
+// minutes until the oldest counted order ages out (so the person knows when they can order again)
+async function minutesUntilFree(guestId: string, ipHash: string): Promise<number> {
+  const oldest = await prisma.order.findFirst({
+    where: { status: { in: PLACED }, updatedAt: { gte: windowStart() }, OR: [{ userId: guestId }, { ipHash }] },
+    orderBy: { updatedAt: 'asc' },
+    select: { updatedAt: true },
+  })
+  if (!oldest) return 0
+  return Math.max(1, Math.ceil((oldest.updatedAt.getTime() + ORDER_WINDOW_MINUTES * 60_000 - Date.now()) / 60_000))
 }
 
 // Postgres advisory locks make "check the limit, then create the order" one indivisible step per person.
@@ -119,7 +136,7 @@ router.post('/checkout', async (req, res) => {
     await lock(tx, [`g:${guestId}`, `i:${ipHash}`])
 
     if ((await placedCount(tx, guestId, ipHash)) >= MAX_PAID_ORDERS)
-      throw new HttpError(429, 'ORDER_LIMIT', `Order limit reached (${MAX_PAID_ORDERS} orders per person).`)
+      throw new HttpError(429, 'ORDER_LIMIT', `Order limit reached (${MAX_PAID_ORDERS} orders per hour). Try again later.`)
 
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000)
     const startsByPerson = await tx.order.count({ where: { userId: guestId, createdAt: { gte: hourAgo } } })

@@ -109,43 +109,137 @@
     transform: none;
 }
 
+#hero .nav-float .nav-end {
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* the phone menu is hidden on larger screens */
+#hero .nav-float .nav-burger,
+#hero .nav-float .nav-sheet {
+    display: none;
+}
+
 @media (max-width: 640px) {
     #hero .nav.nav-float {
-        padding-top: 0.85rem;
-        padding-bottom: 0.85rem;
+        padding-top: 0.8rem;
+        padding-bottom: 0.8rem;
     }
 
     #hero .nav-float .nav-inner {
-        grid-template-columns: auto 1fr auto;
+        grid-template-columns: 1fr auto;
     }
 
     #hero .nav-float .nav-logo {
-        font-size: 1.2rem;
+        font-size: 1.3rem;
     }
 
     #hero .nav-float .nav-links {
-        justify-content: center;
-        gap: 1.1rem;
+        display: none;
     }
 
-    #hero .nav-float .nav-link {
-        font-size: 0.64rem;
-        letter-spacing: 0.1em;
+    #hero .nav-float .nav-order-bar {
+        display: none;
     }
 
-    #hero .nav-float .btn.order {
-        padding: 0.55rem 1rem;
-        font-size: 0.68rem;
+    /* two thin lines that turn into a cross */
+    #hero .nav-float .nav-burger {
+        display: block;
+        position: relative;
+        width: 2.6rem;
+        height: 2.4rem;
+        padding: 0;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
     }
-}
 
-@media (max-width: 400px) {
-    #hero .nav-float .nav-links {
-        gap: 0.8rem;
+    #hero .nav-float .nav-burger span {
+        position: absolute;
+        left: 0.7rem;
+        right: 0.7rem;
+        height: 1.5px;
+        background: #fff;
+        transition: transform 280ms cubic-bezier(0.6, 0, 0.2, 1), top 280ms cubic-bezier(0.6, 0, 0.2, 1);
     }
 
-    #hero .nav-float .nav-link {
-        font-size: 0.6rem;
-        letter-spacing: 0.06em;
+    #hero .nav-float .nav-burger span:nth-child(1) {
+        top: calc(50% - 4px);
+    }
+
+    #hero .nav-float .nav-burger span:nth-child(2) {
+        top: calc(50% + 3px);
+    }
+
+    #hero .nav-float.is-open .nav-burger span:nth-child(1) {
+        top: calc(50% - 0.75px);
+        transform: rotate(45deg);
+    }
+
+    #hero .nav-float.is-open .nav-burger span:nth-child(2) {
+        top: calc(50% - 0.75px);
+        transform: rotate(-45deg);
+    }
+
+    /* opening the menu makes the whole bar solid, whatever section is behind it */
+    #hero .nav.nav-float.is-open {
+        background: rgba(10, 11, 13, 0.98);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+    }
+
+    #hero .nav-float .nav-sheet {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        padding: 0.4rem clamp(0.75rem, 2.5vw, 2.5rem) 1.2rem;
+        background: rgba(10, 11, 13, 0.98);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    #hero .nav-float .nav-sheet:not([hidden]) {
+        display: block;
+    }
+
+    /* same type as the links on the laptop bar */
+    #hero .nav-float .nav-sheet-link {
+        display: block;
+        padding: 1.05rem 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 0.82rem;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.6);
+    }
+
+    #hero .nav-float .nav-order-bar {
+        display: none;
+    }
+
+    /* Order is an ordinary row, the same as the links above it */
+    #hero .nav-float .nav-sheet-order {
+        display: block;
+        padding: 1.05rem 0;
+        font-size: 0.82rem;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.6);
+        background: none;
+        border: 0;
+        border-radius: 0;
+    }
+
+    #hero .nav-float .nav-sheet-order.is-current {
+        color: var(--accent);
+    }
+
+    #hero .nav-float .nav-sheet-link.is-current {
+        color: var(--accent);
     }
 }

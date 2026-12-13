@@ -2,12 +2,13 @@
 
 Fictional energy-drink site: React + three.js frontend (`client/`), Express + Postgres + Stripe backend (`server/`), deployed together on Vercel.
 
+
 Express + Prisma + Postgres (Supabase) + Stripe, deployed on Vercel together with the site (one project, one address).
 
 ## What it enforces
-- Prices, shipping, offer (4+ cans, any mix) and limits are decided on the server only (`server/src/lib/rules.ts`).
+- Prices, shipping, offer (4+ cans, any mix) and limits are decided on the server only (`src/lib/rules.ts`).
 - Max 16 cans per order, 4 per flavor.
-- 5 paid orders per person, counted by guest cookie AND by IP address (stored only as a salted hash). Whichever reaches 5 first blocks the next order, so clearing cookies does not help. A shared network (college, office) shares one allowance of 5. The limit is checked when checkout starts and again when the payment lands, so opening many checkouts at once does not get around it (the extras are refunded).
+- 5 paid orders per hour per person, counted by guest cookie AND by IP address (stored only as a salted hash). Whichever reaches 5 first blocks the next order, so clearing cookies does not help. An order stops counting 60 minutes after it was paid, so nobody is blocked for good (`ORDER_WINDOW_MINUTES` in `rules.ts`). A shared network (college, office) shares one allowance of 5. The limit is checked when checkout starts and again when the payment lands, so opening many checkouts at once does not get around it (the extras are refunded).
 - Cancelled or abandoned checkouts never count. A visitor has one open checkout at a time.
 - Stock can never go below zero. If stock runs out between checkout and payment, the order is refunded automatically.
 - A payment that arrives for a cancelled order is refunded. A payment with an unexpected amount is marked `review` (look at it by hand).
