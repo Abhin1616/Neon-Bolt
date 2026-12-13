@@ -12,6 +12,7 @@ import { Lineup } from './Lineup'
 import { Order } from './Order'
 import { Footer } from './Footer'
 import { Intro, introSeen, prefersReducedMotion } from './Intro'
+import { clearResume, readResume, saveFlavor } from './resume'
 import { ScrollCue } from './ScrollCue'
 import { FLAVORS, MOTION } from './flavors'
 import { createMotion } from './motion'
@@ -44,21 +45,26 @@ export function Hero() {
   const [motion] = useState(() => ({ current: createMotion() }))
 
   const [ready, setReady] = useState(false) // scene rendered its first frames and all wrappers are uploaded
+  // Coming back from Stripe: no intro, straight back to the Order section (see resume.ts)
+  const [resume] = useState(() => readResume(FLAVORS.length))
+  const start = resume?.flavor ?? 0
+  const [jumped, setJumped] = useState(!resume) // the page has been put back at the Order section
+  const [coverGone, setCoverGone] = useState(!resume)
   const [quick] = useState(introSeen) // seen this session: short cover while loading
-  const [revealed, setRevealed] = useState(prefersReducedMotion) // the cover starts fading: can rises now
-  const [introDone, setIntroDone] = useState(prefersReducedMotion) // reduced motion: no intro at all
+  const [revealed, setRevealed] = useState(() => prefersReducedMotion() || !!resume) // the cover starts fading: can rises now
+  const [introDone, setIntroDone] = useState(() => prefersReducedMotion() || !!resume) // reduced motion: no intro at all
   const play = revealed // word, can and label all start together
 
-  const [active, setActive] = useState(0) // the flavor of the hero, the main can and the page colours
+  const [active, setActive] = useState(start) // the flavor of the hero, the main can and the page colours
   const [dir, setDir] = useState(1) // 1 = next, -1 = previous
   const [instant, setInstant] = useState(false) // the flavor was picked in the cooler: swap the can without the slide
-  const [controlled, setControlled] = useState(false) // the visitor has taken over flavor selection with the arrows
+  const [controlled, setControlled] = useState(!!resume) // the visitor has taken over flavor selection with the arrows
 
-  const shown = useRef(0)
+  const shown = useRef(start)
   const busy = useRef(false)
   const canStep = useRef(false)
   const lockedRef = useRef(false)
-  const prevActive = useRef(0)
+  const prevActive = useRef(start)
   const colorTween = useRef<gsap.core.Tween | null>(null)
   const switchRef = useRef<(d: 1 | -1) => void>(() => {})
 
@@ -125,8 +131,26 @@ export function Hero() {
   // first flavor's colours. They live on the page root so every section can use them.
   useLayoutEffect(() => {
     const root = document.documentElement
-    COLOR_KEYS.forEach((k) => root.style.setProperty(CSS_VAR[k], FLAVORS[0][k]))
-  }, [])
+    COLOR_KEYS.forEach((k) => root.style.setProperty(CSS_VAR[k], FLAVORS[start][k]))
+  }, [start])
+
+  // remember the flavor, so coming back from Stripe restores it
+  useEffect(() => {
+    saveFlavor(active)
+  }, [active])
+
+  // the plain cover (shown only when coming back from Stripe) lifts once the page is in place and the scene is ready
+  useEffect(() => {
+    if (!resume) return
+    clearResume()
+    const safety = window.setTimeout(() => setJumped(true), 10000)
+    return () => window.clearTimeout(safety)
+  }, [resume])
+  useEffect(() => {
+    if (!resume || !jumped || !ready) return
+    const id = window.setTimeout(() => setCoverGone(true), 600)
+    return () => window.clearTimeout(id)
+  }, [resume, jumped, ready])
 
   // colours glide to the active flavor
   const colorsMounted = useRef(false)
@@ -380,7 +404,41 @@ export function Hero() {
     // the pinned sections add scroll length, so measure again once fonts and layout have settled
     document.fonts?.ready.then(() => ScrollTrigger.refresh())
 
+    // Back from Stripe: walk down to the Order section in jumps (hidden behind the cover) so every trigger on
+    // the way fires exactly as if the visitor had scrolled there. No tour, no hero lock.
+    let cancelled = false
+    if (resume) {
+      const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+      const jump = async (y: number) => {
+        lenis.scrollTo(y, { immediate: true, force: true })
+        ScrollTrigger.update()
+        await frame()
+        await frame()
+      }
+      const absTop = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY
+      void (async () => {
+        await (document.fonts?.ready ?? Promise.resolve())
+        ScrollTrigger.refresh()
+        await frame()
+        if (cancelled) return
+        tour = false
+        busy.current = true // keeps the 'arrived back at the top, lock the hero' rule from firing during the jumps
+        unlock()
+        for (const id of ['ingredients', 'flavors', 'order']) {
+          const el = document.getElementById(id)
+          if (!el || cancelled) continue
+          const st = id === 'flavors' ? ScrollTrigger.getById('lineup') : undefined
+          await jump(st ? st.end : absTop(el))
+        }
+        busy.current = false
+        if (locked) unlock()
+        root.classList.remove('nav-hidden')
+        setJumped(true)
+      })()
+    }
+
     return () => {
+      cancelled = true
       switchRef.current = () => {}
       window.removeEventListener('wheel', onWheel)
       window.removeEventListener('touchstart', onTouchStart)
@@ -393,12 +451,13 @@ export function Hero() {
       gsap.ticker.remove(tick)
       lenis.destroy()
     }
-  }, [motion])
+  }, [motion, resume])
 
   const flavor = FLAVORS[active]
 
   return (
     <>
+      {!coverGone && <div className="resume-cover" data-hide={jumped && ready} />}
       {!introDone && <Intro ready={ready} onReveal={onReveal} onDone={onIntroDone} quick={quick} />}
 
       <section className="hero" id="hero" data-flavor={flavor.id}>

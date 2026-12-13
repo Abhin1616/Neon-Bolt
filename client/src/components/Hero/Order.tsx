@@ -3,6 +3,7 @@ import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { FLAVORS } from './flavors'
 import { api } from '../../api'
+import { markLeavingForCheckout, readResume } from './resume'
 import './order.css'
 
 gsap.registerPlugin(ScrollTrigger)
@@ -130,7 +131,7 @@ interface ProductInfo {
 export function Order() {
   const rootRef = useRef<HTMLElement>(null)
   const [products, setProducts] = useState<Map<string, ProductInfo>>(new Map())
-  const [qty, setQty] = useState<number[]>(() => FLAVORS.map(() => 0))
+  const [qty, setQty] = useState<number[]>(() => readResume(FLAVORS.length)?.cart ?? FLAVORS.map(() => 0))
   const [ordering, setOrdering] = useState(false)
   const [orderError, setOrderError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -212,7 +213,8 @@ export function Order() {
     setOrderError(null)
     try {
       const result = await api.createCheckout({ items })
-      // On to Stripe Checkout
+      // On to Stripe Checkout. If they come back, the page returns them here with their cans.
+      markLeavingForCheckout(qty)
       window.location.href = result.checkoutUrl
     } catch (err: any) {
       setOrderError(err.message || 'Failed to start checkout. Please try again.')
