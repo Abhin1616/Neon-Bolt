@@ -19,8 +19,21 @@ app.use(express.json({ limit: '10kb' }))
 app.use(cookieParser())
 
 app.get('/api/health', async (_req, res) => {
-  await prisma.$queryRaw`SELECT 1`
-  res.json({ status: 'ok' })
+  try {
+    await prisma.$queryRaw`SELECT 1`
+    res.json({ status: 'ok' })
+  } catch (err) {
+    // The full error goes to the Vercel logs. Only the error's name and code are sent back: enough to tell
+    // "wrong password" from "tables missing" from "file not found", and nothing secret.
+    console.error('Health check failed:', err)
+    const e = err as { name?: string; code?: string; meta?: { driverAdapterError?: { cause?: { kind?: string } } } }
+    res.status(503).json({
+      status: 'db_error',
+      kind: e?.name,
+      code: e?.code,
+      reason: e?.meta?.driverAdapterError?.cause?.kind, // e.g. AuthenticationFailed, DatabaseNotReachable, TlsConnectionError
+    })
+  }
 })
 
 app.use('/api', identity)

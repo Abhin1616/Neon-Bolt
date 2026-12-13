@@ -5,7 +5,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "server/{dist,node_modules/.prisma}/**"
+      "includeFiles": "server/{dist,node_modules/.prisma/client}/**"
     }
   },
   "rewrites": [
