@@ -1,39 +1,74 @@
+<div align="center">
+
 # Neon Bolt
 
-Fictional energy-drink site: React + three.js frontend (`client/`), Express + Postgres + Stripe backend (`server/`), deployed together on Vercel.
+**A fictional energy-drink brand, built as a full-stack portfolio project.**
+A 3D scroll-driven storefront with a real checkout behind it.
 
+[**Live site → neonbolt.vercel.app**](https://neonbolt.vercel.app) &nbsp;·&nbsp; Stripe runs in test mode: use card `4242 4242 4242 4242`
 
-Express + Prisma + Postgres (Supabase) + Stripe, deployed on Vercel together with the site (one project, one address).
+![Neon Bolt hero](docs/screens/hero.jpg)
 
-## What it enforces
-- Prices, shipping, offer (4+ cans, any mix) and limits are decided on the server only (`src/lib/rules.ts`).
-- Max 16 cans per order, 4 per flavor.
-- 5 paid orders per hour per person, counted by guest cookie AND by IP address (stored only as a salted hash). Whichever reaches 5 first blocks the next order, so clearing cookies does not help. An order stops counting 60 minutes after it was paid, so nobody is blocked for good (`ORDER_WINDOW_MINUTES` in `rules.ts`). A shared network (college, office) shares one allowance of 5. The limit is checked when checkout starts and again when the payment lands, so opening many checkouts at once does not get around it (the extras are refunded).
-- Every `/api` request is limited per IP (120 a minute, `RATE_LIMIT_PER_MIN`). The count is kept in memory per server instance, so it is a speed bump against hammering, not an exact limit. The order limits above are exact (database).
-- Optional hardening: paste Supabase's SSL certificate (Supabase > Database > Settings > SSL Configuration > Download certificate) into a Vercel env var `DB_CA_CERT`, then redeploy. The connection then verifies it is talking to Supabase. If `/api/health` turns to `db_error` afterwards, delete the variable and redeploy to go back.
-- Production refuses to run without `IP_HASH_SALT`. Run `server/prisma/enable_rls.sql` once in the Supabase SQL editor so Supabase's own public API cannot read the tables.
-- Cancelled or abandoned checkouts never count. A visitor has one open checkout at a time.
-- Stock can never go below zero. If stock runs out between checkout and payment, the order is refunded automatically.
-- A payment that arrives for a cancelled order is refunded. A payment with an unexpected amount is marked `review` (look at it by hand).
+</div>
 
-Order statuses: `pending`, `paid`, `cancelled`, `refunded`, `review`. Look at `note` on an order to see why.
+## What it is
 
-## One-time setup
-1. **Supabase**: create a project. Settings -> Database -> Connection string. Copy the *Transaction pooler* string (port 6543) as `DATABASE_URL` and the *Direct connection* string (port 5432) as `DIRECT_URL`.
-2. **Local env**: copy `.env.example` to `.env` and fill it in.
-3. **Tables**: `cd server && npm install && npx prisma migrate deploy` (uses `DIRECT_URL`).
-4. **Flavors**: `npm run db:seed` (safe to re-run, never resets stock).
-5. **Stripe**: use test mode. Developers -> Webhooks -> add endpoint `https://YOUR-SITE/api/webhooks/stripe` with events `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`. Copy its signing secret to `STRIPE_WEBHOOK_SECRET`.
-6. **Vercel**: Project Settings -> General -> **Root Directory: the repo root** (leave empty), **Framework Preset: Other**. Leave the build settings alone: `vercel.json` has them. Add the env vars from `.env.example` (`DATABASE_URL`, `DIRECT_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `IP_HASH_SALT`). Redeploy.
-7. Check `https://YOUR-SITE/api/health` says `{"status":"ok"}`.
+Neon Bolt is a made-up brand with four flavors. You scroll through a 3D can that changes flavor, rotates through the ingredients, and ends in an order form that takes a real (test) payment through Stripe. The frontend is about motion and feel. The backend is about getting the money and stock logic right.
 
-## Local development
-- Terminal 1: `cd server && npm run dev` (API on :5000)
-- Terminal 2: `cd client && npm run dev` (site on :5173, `/api` is proxied to :5000)
-- Terminal 3 (to test payments): `stripe listen --forward-to localhost:5000/api/webhooks/stripe`, put the `whsec_...` it prints in `.env`. Test card: 4242 4242 4242 4242.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screens/ingredients.jpg" alt="Ingredients section"></td>
+    <td width="50%"><img src="docs/screens/order.jpg" alt="Order section"></td>
+  </tr>
+</table>
 
-## Tests
-`DATABASE_URL=postgresql://user@localhost:5432/testdb npm test` runs the real app against a real Postgres with Stripe faked. It wipes orders, so use a throwaway database, never Supabase.
+<p align="center"><img src="docs/screens/mobile.jpg" alt="Mobile layout" width="260"></p>
 
-## Not done yet (security pass)
-Certificate verification for the Supabase connection, Supabase row-level security, general request rate limits, dependency audit, secrets review.
+## Frontend
+
+- **3D can and cooler** rendered with three.js (React Three Fiber). The can is one model with four label variants and swaps flavor live.
+- **Scroll storytelling** with GSAP ScrollTrigger and Lenis smooth scroll: the hero is pinned, the can travels between sections, and the ingredients section is a pinned sequence.
+- **Mobile pass**, not a shrunk desktop: a smaller can, tappable 2x2 flavor cards, a menu sheet, and shorter pinned sections, and the footer's canvas effect is skipped on touch devices.
+- **Checkout flow that survives the Back button**: leaving for Stripe and coming back restores your cart and flavor and lands you on the order section, with a clear message if the payment didn't go through.
+
+## Backend
+
+Express and Prisma on Postgres (Supabase), deployed on Vercel as one project with the site. The interesting part is what the server refuses to trust:
+
+| Problem | How it is handled |
+| --- | --- |
+| Someone edits the price in the browser | Prices, shipping and the 4-can offer are computed on the server only. |
+| Two people buy the last can at once | Stock is decremented in a single atomic update. If it runs out after checkout, the order is refunded automatically. |
+| Order spam | 5 paid orders per hour per person, counted by guest cookie **and** hashed IP, so clearing cookies doesn't reset it. Postgres advisory locks make the check hold even when many requests arrive at once. |
+| Stripe sends the same webhook twice | Every event is recorded; duplicates are ignored. |
+| Fake "payment succeeded" calls | Webhook signatures are verified on the raw request body. |
+| Payment arrives for a cancelled order, or with the wrong amount | The first is refunded; the second is flagged `review` for a human. |
+| Someone hammers the API | A per-IP rate limit on every `/api` request. |
+
+The 21 integration tests run the real app against a real Postgres with Stripe faked. They include 8 simultaneous checkouts from one IP and the last-can race. Removing the locks makes the concurrency tests fail.
+
+## Stack
+
+| | |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, three.js / React Three Fiber, GSAP, Lenis |
+| Backend | Express 5, Prisma, PostgreSQL (Supabase), Stripe Checkout, Zod, Helmet |
+| Hosting | Vercel (static site and one serverless function) |
+
+## Run it locally
+
+```bash
+# 1. API (needs a Postgres URL and Stripe test keys in server/.env)
+cd server && npm install && npx prisma migrate deploy && npm run db:seed && npm run dev
+
+# 2. Site (proxies /api to the server)
+cd client && npm install && npm run dev
+```
+
+Full setup (Supabase, Stripe webhook, Vercel settings, optional hardening) is in [docs/SETUP.md](docs/SETUP.md). Tests: `cd server && npm test` against a throwaway Postgres, never a real database.
+
+## Known limits
+
+- Payments are test mode only. Going live would need a proper security review first.
+- The API rate limit is counted in memory per serverless instance, so it slows abuse rather than stopping it exactly. The order limits are exact.
+- Neon Bolt is fictional: no real product, no real shipping.

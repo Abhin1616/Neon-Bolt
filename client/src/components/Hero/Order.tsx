@@ -22,7 +22,7 @@ const HOLD_EVERY = 75
 const REVEAL_STAGGER = 0.1
 // ----------------------------------------------------------------------------
 
-const canSources = (id: string) => [`/cans/${id}.png`, `/wrappers/can-${id}.png`]
+const canSources = (id: string) => [`/cans/${id}.png`]
 
 const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
