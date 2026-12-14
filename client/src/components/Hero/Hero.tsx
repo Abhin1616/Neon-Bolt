@@ -274,17 +274,28 @@ export function Hero() {
     }
     switchRef.current = switchFlavor
 
-    // wheel: the first event after a short pause starts a step. The rest of the same
-    // flick (trackpad inertia, fast mouse wheel) is swallowed, so one gesture is one step.
+    // wheel: one gesture is one step. The movement of a gesture is added up until it is big enough to count
+    // (a touchpad starts with tiny deltas), then the rest of the same flick (inertia, a fast wheel) is swallowed.
+    // A new gesture starts after a short pause.
     let lastWheel = 0
+    let wheelSum = 0
+    let wheelDone = false
     const onWheel = (e: WheelEvent) => {
       if (!locked) return
       e.preventDefault()
+      // some browsers (Firefox) report wheel notches in lines or pages, not pixels
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1)
       const now = performance.now()
-      const fresh = now - lastWheel > 150
+      if (now - lastWheel > 150) {
+        wheelSum = 0
+        wheelDone = false
+      }
       lastWheel = now
-      if (!fresh || Math.abs(e.deltaY) < 4) return
-      stepDir(e.deltaY > 0 ? 1 : -1)
+      if (wheelDone) return
+      wheelSum += dy
+      if (Math.abs(wheelSum) < 24) return
+      wheelDone = true
+      stepDir(wheelSum > 0 ? 1 : -1)
     }
 
     // touch: a swipe of 40px or more is one step. Up/down steps or leaves, left/right switches flavor.
@@ -335,6 +346,48 @@ export function Hero() {
       return document.getElementById(id)
     }
 
+    // Walking down to a section in jumps, one section at a time, so every trigger on the way fires exactly as if the
+    // visitor had scrolled there (the can ends up where it belongs). Used behind a cover: after Back from Stripe and
+    // for the Order link, where a long glide would play every section's animation at once.
+    let cancelled = false
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    const jump = async (y: number) => {
+      lenis.scrollTo(y, { immediate: true, force: true })
+      ScrollTrigger.update()
+      await frame()
+      await frame()
+    }
+    const absTop = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY
+    const walkToOrder = async () => {
+      tour = false
+      busy.current = true // keeps the 'arrived back at the top, lock the hero' rule from firing during the jumps
+      unlock()
+      for (const id of ['ingredients', 'flavors', 'order']) {
+        const el = document.getElementById(id)
+        if (!el || cancelled) continue
+        const st = id === 'flavors' ? ScrollTrigger.getById('lineup') : undefined
+        await jump(st ? st.end : absTop(el))
+      }
+      busy.current = false
+      if (locked) unlock()
+      root.classList.remove('nav-hidden')
+    }
+
+    // the Order link: fade to dark, jump, fade back in (instead of gliding through every section)
+    let veil: HTMLDivElement | null = null
+    const fadeToOrder = async () => {
+      if (veil || busy.current) return
+      const v = document.createElement('div')
+      veil = v
+      Object.assign(v.style, { position: 'fixed', inset: '0', background: '#0a0b0d', opacity: '0', zIndex: '9998' })
+      document.body.appendChild(v)
+      await gsap.to(v, { opacity: 1, duration: 0.3, ease: 'power2.out' })
+      if (!cancelled) await walkToOrder()
+      await gsap.to(v, { opacity: 0, duration: 0.55, ease: 'power2.inOut' })
+      v.remove()
+      veil = null
+    }
+
     // nav links glide instead of jumping, so the can's moves always play
     const onClick = (e: MouseEvent) => {
       const a = (e.target as HTMLElement).closest('a[href^="#"]') as HTMLAnchorElement | null
@@ -344,7 +397,12 @@ export function Hero() {
       if (id !== 'ingredients' && id !== 'flavors' && id !== 'order') return
       const to = sectionTarget(id)
       if (to == null) return
-      const duration = id === 'order' ? 2.8 : id === 'flavors' ? 2.4 : 1.6
+      // already near the order section: a short glide is fine
+      if (id === 'order' && Math.abs(window.scrollY - absTop(document.getElementById('order') ?? document.body)) > window.innerHeight * 1.5) {
+        void fadeToOrder()
+        return
+      }
+      const duration = id === 'order' ? 1.4 : id === 'flavors' ? 2.4 : 1.6
       if (locked) leaveHero(to, duration)
       else lenis.scrollTo(to, { duration, easing: easeInOutCubic })
     }
@@ -409,39 +467,20 @@ export function Hero() {
 
     // Back from Stripe: walk down to the Order section in jumps (hidden behind the cover) so every trigger on
     // the way fires exactly as if the visitor had scrolled there. No tour, no hero lock.
-    let cancelled = false
     if (resume) {
-      const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
-      const jump = async (y: number) => {
-        lenis.scrollTo(y, { immediate: true, force: true })
-        ScrollTrigger.update()
-        await frame()
-        await frame()
-      }
-      const absTop = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY
       void (async () => {
         await (document.fonts?.ready ?? Promise.resolve())
         ScrollTrigger.refresh()
         await frame()
         if (cancelled) return
-        tour = false
-        busy.current = true // keeps the 'arrived back at the top, lock the hero' rule from firing during the jumps
-        unlock()
-        for (const id of ['ingredients', 'flavors', 'order']) {
-          const el = document.getElementById(id)
-          if (!el || cancelled) continue
-          const st = id === 'flavors' ? ScrollTrigger.getById('lineup') : undefined
-          await jump(st ? st.end : absTop(el))
-        }
-        busy.current = false
-        if (locked) unlock()
-        root.classList.remove('nav-hidden')
+        await walkToOrder()
         setJumped(true)
       })()
     }
 
     return () => {
       cancelled = true
+      veil?.remove()
       switchRef.current = () => {}
       window.removeEventListener('wheel', onWheel)
       window.removeEventListener('touchstart', onTouchStart)

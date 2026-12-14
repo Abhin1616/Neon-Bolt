@@ -18,8 +18,15 @@
     transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1), background 300ms ease;
 }
 
-/* once the visitor is past the hero, a dark blurred bar keeps the links readable over any section */
-.on-block #hero .nav.nav-float,
+/* over Ingredients: a dark, see-through bar with a blur, so the section's colour still shows through it */
+.on-block #hero .nav.nav-float {
+    background: rgba(10, 11, 13, 0.72);
+    backdrop-filter: blur(14px) saturate(1.2);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+/* over the cooler and the order form it is a darker bar, because those sections are busier */
 .on-lineup #hero .nav.nav-float {
     background: rgba(10, 11, 13, 0.94);
     backdrop-filter: blur(14px);
