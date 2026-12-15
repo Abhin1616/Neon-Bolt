@@ -630,3 +630,174 @@
 @media (prefers-reduced-motion: reduce) {
     .order__wait-ring { animation-duration: 2.4s; }
 }
+
+/* ---------- the order panel ----------
+   The Order links open the same form as a panel that slides in from the right (full screen on a phone), so the
+   visitor never has to scroll past the whole page to get to it. It is the same cart as the section at the bottom. */
+.odrawer {
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+    visibility: hidden;
+    transition: visibility 0s linear 0.5s;
+}
+
+.odrawer.is-open {
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+.odrawer__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(5, 6, 8, 0.62);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    opacity: 0;
+    transition: opacity 0.45s ease;
+}
+
+.odrawer.is-open .odrawer__backdrop {
+    opacity: 1;
+}
+
+.odrawer__panel.order {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(100%, 36rem);
+    padding: clamp(1.4rem, 3vh, 2.2rem) clamp(1.2rem, 2.4vw, 2rem) 2.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-left: 1px solid var(--o-line);
+    box-shadow: -30px 0 80px rgba(0, 0, 0, 0.5);
+    transform: translateX(100%);
+    transition: transform 0.5s cubic-bezier(0.22, 0.9, 0.24, 1);
+    --canH: 4.6rem;
+    --cols: minmax(0, 1fr) auto;
+}
+
+.odrawer.is-open .odrawer__panel.order {
+    transform: none;
+}
+
+.odrawer__close {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    margin: 0 0 0.6rem auto;
+    border: 1px solid rgba(242, 240, 234, 0.28);
+    border-radius: 50%;
+    background: var(--o-bg);
+    color: var(--o-text);
+    cursor: pointer;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.odrawer__close:hover {
+    border-color: var(--o-text);
+}
+
+.odrawer__close:active {
+    transform: scale(0.94);
+}
+
+.odrawer__close:focus-visible,
+.odrawer .order__step:focus-visible {
+    outline: 2px solid var(--accent, #C8F860);
+    outline-offset: 3px;
+}
+
+/* inside the panel everything is one narrow column */
+.odrawer .order__head,
+.odrawer .order__layout {
+    width: 100%;
+}
+
+.odrawer .order__title {
+    font-size: clamp(2rem, 6vw, 2.6rem);
+}
+
+.odrawer .order__terms {
+    font-size: 0.88rem;
+}
+
+.odrawer .order__layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+    margin-top: 0;
+}
+
+.odrawer .order__summary {
+    position: static;
+}
+
+.odrawer .order__thead {
+    display: none;
+}
+
+.odrawer .order__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 1rem 0;
+}
+
+/* the page's reveal animation may not have played for the hidden copy: show it, and fade the rows in on open */
+.odrawer .order__head > *,
+.odrawer .order__reveal,
+.odrawer .order__rule,
+.odrawer .order__thead,
+.odrawer .order__aside,
+.odrawer .order__summary {
+    opacity: 1 !important;
+    transform: none !important;
+}
+
+.odrawer.is-open .order__row {
+    animation: odrawer-row 0.55s cubic-bezier(0.22, 0.9, 0.24, 1) both;
+}
+
+.odrawer.is-open .order__row:nth-child(1) { animation-delay: 0.12s; }
+.odrawer.is-open .order__row:nth-child(2) { animation-delay: 0.17s; }
+.odrawer.is-open .order__row:nth-child(3) { animation-delay: 0.22s; }
+.odrawer.is-open .order__row:nth-child(4) { animation-delay: 0.27s; }
+
+@keyframes odrawer-row {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .odrawer__panel.order,
+    .odrawer__backdrop { transition-duration: 0.01s; }
+    .odrawer.is-open .order__row { animation: none; }
+}
+
+/* in the panel the quantity stays on the same line as the flavor, also on a phone */
+.odrawer .order__rows {
+    margin-top: 1.3rem;
+}
+
+.odrawer .order__product {
+    grid-column: 1;
+}
+
+.odrawer .order__qty {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+}
+
+@media (max-width: 480px) {
+    .odrawer__panel.order {
+        --canH: 4rem;
+    }
+
+    .odrawer .order__qty {
+        gap: 0.35rem;
+    }
+}

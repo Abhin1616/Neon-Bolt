@@ -173,6 +173,56 @@ export function Order() {
   const [resetsIn, setResetsIn] = useState(0) // minutes until an order ages out, shown when the limit is reached
   const [orderLimitLoadFailed, setOrderLimitLoadFailed] = useState(false)
 
+  // The Order links open this same form as a slide-in panel, so nothing has to scroll past. The panel shows the
+  // same cart and the same checkout as the section at the bottom of the page: it is one piece of state.
+  const [drawer, setDrawer] = useState(false)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const open = () => {
+      returnFocus.current = document.activeElement as HTMLElement | null
+      setDrawer(true)
+    }
+    window.addEventListener('nb:open-order', open)
+    return () => window.removeEventListener('nb:open-order', open)
+  }, [])
+  const closeDrawer = useCallback(() => setDrawer(false), [])
+  useEffect(() => {
+    // tell the page to stop (or resume) scrolling behind the panel
+    window.dispatchEvent(new CustomEvent('nb:order-drawer', { detail: drawer }))
+    if (!drawer) {
+      returnFocus.current?.focus?.()
+      returnFocus.current = null
+      return
+    }
+    const t = window.setTimeout(() => closeRef.current?.focus(), 60)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeDrawer()
+        return
+      }
+      if (e.key !== 'Tab') return
+      // keep Tab inside the panel
+      const items = panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input')
+      if (!items || items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.clearTimeout(t)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [drawer, closeDrawer])
+
   // Fetch real product data from the backend.
   // Each product is stored twice: under its database id and under a slug of its name ("Blue Razz" -> "blue-razz"),
   // so the page finds it whether or not the database ids match the flavor ids in flavors.ts.
@@ -378,10 +428,8 @@ export function Order() {
         ? `You have used all ${ordersLimit} orders for now. ${resetsIn > 0 ? `Try again in about ${resetsIn} ${resetsIn === 1 ? 'minute' : 'minutes'}.` : 'Try again in a little while.'}`
         : nudge()
 
-  return (
-    <section ref={rootRef} id="order" className="order">
-      {ordering && <CheckoutWait />}
-      <div className="order__head">
+  const head = (
+    <div className="order__head">
         <h2 className="order__title">Pick your cans</h2>
         <p className="order__terms">
           Any mix of flavors. {fmt(regularCents)} each, or {fmt(OFFER_PRICE)} each from {OFFER_AT} cans. Shipping is free
@@ -394,8 +442,10 @@ export function Order() {
           <p className="order__error">Some flavors could not be matched to the store. Check the product names.</p>
         )}
       </div>
+  )
 
-      <div className="order__layout">
+  const layout = (
+    <div className="order__layout">
         <div className="order__list">
           <div className="order__thead" aria-hidden="true">
             <span>Flavor</span>
@@ -512,6 +562,39 @@ export function Order() {
           </button>
         </aside>
       </div>
+  )
+
+  return (
+    <>
+    <section ref={rootRef} id="order" className="order">
+      {ordering && <CheckoutWait />}
+      {head}
+
+      {layout}
     </section>
+
+    {createPortal(
+      <div className={'odrawer' + (drawer ? ' is-open' : '')} aria-hidden={!drawer}>
+        <div className="odrawer__backdrop" onClick={closeDrawer} />
+        <div
+          ref={panelRef}
+          className="order odrawer__panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Your order"
+          data-lenis-prevent
+        >
+          <button ref={closeRef} type="button" className="odrawer__close" aria-label="Close" onClick={closeDrawer}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" fill="none" />
+            </svg>
+          </button>
+          {head}
+          {layout}
+        </div>
+      </div>,
+      document.body,
+    )}
+    </>
   )
 }

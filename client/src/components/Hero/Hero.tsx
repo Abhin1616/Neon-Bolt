@@ -281,15 +281,24 @@ export function Hero() {
     //  - the rest is added up with a fast fade-out, and a step happens when the total is big enough;
     //  - after a step, the next one waits until the movement has died down, or until a clearly new push arrives
     //    (a mouse notch, a hard flick, or the other direction). Nothing can stay locked out for good.
+    // the order panel is open: the page behind it must not react to the wheel, touch or keys
+    let drawerOpen = false
+    const onDrawer = (e: Event) => {
+      drawerOpen = (e as CustomEvent<boolean>).detail
+      if (locked) return // the hero is already holding the page still
+      if (drawerOpen) lenis.stop()
+      else lenis.start()
+    }
+    window.addEventListener('nb:order-drawer', onDrawer)
+
     const WHEEL_STEP = 28 // total movement (px) that counts as a step
     const WHEEL_QUIET = 8 // the total must fall below this before the next gentle step can start
     const WHEEL_PUSH = 40 // one single movement this big is always a new, deliberate push
     let wheelSum = 0
     let wheelLast = 0
     let wheelArmed = true
-    const dbg = location.search.includes('wheeldebug') ? document.body.appendChild(document.createElement('pre')) : null
-    if (dbg) Object.assign(dbg.style, { position: 'fixed', left: '8px', bottom: '8px', zIndex: '99999', margin: '0', padding: '6px 8px', font: '12px monospace', color: '#0f0', background: 'rgba(0,0,0,.8)', pointerEvents: 'none' })
     const onWheel = (e: WheelEvent) => {
+      if (drawerOpen) return // the panel scrolls itself
       // some browsers (Firefox) report wheel notches in lines or pages, not pixels
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1)
       if (locked) e.preventDefault()
@@ -305,26 +314,19 @@ export function Hero() {
       }
       if (!wheelArmed && Math.abs(wheelSum) < WHEEL_QUIET) wheelArmed = true
       wheelSum += dy
-      let result = ''
       if (locked) {
         if (busy.current) {
           wheelArmed = false // a step is playing: wait for the movement to die down first
-          result = 'busy'
-        } else if (!wheelArmed) result = 'waiting for quiet'
-        else if (Math.abs(wheelSum) < WHEEL_STEP) result = 'adding up'
-        else {
+        } else if (wheelArmed && Math.abs(wheelSum) >= WHEEL_STEP) {
           const d = wheelSum > 0 ? 1 : -1
           wheelArmed = false
           wheelSum = 0
-          result = d > 0 ? 'STEP down' : 'STEP up'
           stepDir(d)
         }
       } else {
         // scrolling the page: when the hero locks again on arrival, the leftover movement must die down first
         wheelArmed = false
-        result = 'not locked'
       }
-      if (dbg) dbg.textContent = `dy ${dy.toFixed(1)}  total ${wheelSum.toFixed(0)}\narmed ${wheelArmed}  busy ${busy.current}\nlocked ${locked}  tour ${tour}\n${result}`
     }
 
     // touch: a swipe of 40px or more is one step. Up/down steps or leaves, left/right switches flavor.
@@ -332,11 +334,13 @@ export function Hero() {
     let touchY = 0
     let touchDone = false
     const onTouchStart = (e: TouchEvent) => {
+      if (drawerOpen) return
       touchX = e.touches[0].clientX
       touchY = e.touches[0].clientY
       touchDone = false
     }
     const onTouchMove = (e: TouchEvent) => {
+      if (drawerOpen) return
       if (!locked) return
       e.preventDefault()
       const dx = touchX - e.touches[0].clientX
@@ -348,7 +352,7 @@ export function Hero() {
     }
 
     const onKey = (e: KeyboardEvent) => {
-      if (!locked) return
+      if (!locked || drawerOpen) return
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
@@ -376,8 +380,7 @@ export function Hero() {
     }
 
     // Walking down to a section in jumps, one section at a time, so every trigger on the way fires exactly as if the
-    // visitor had scrolled there (the can ends up where it belongs). Used behind a cover: after Back from Stripe and
-    // for the Order link, where a long glide would play every section's animation at once.
+    // visitor had scrolled there (the can ends up where it belongs). Used behind a cover after Back from Stripe.
     let cancelled = false
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
     const jump = async (y: number) => {
@@ -387,8 +390,8 @@ export function Hero() {
       await frame()
     }
     const absTop = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY
-    const walkToOrder = async (endTour: boolean) => {
-      if (endTour) tour = false // coming back from Stripe the flavor was chosen, so it stays
+    const walkToOrder = async () => {
+      tour = false // coming back from Stripe the flavor was chosen, so it stays
       busy.current = true // keeps the 'arrived back at the top, lock the hero' rule from firing during the jumps
       unlock()
       for (const id of ['ingredients', 'flavors', 'order']) {
@@ -402,21 +405,6 @@ export function Hero() {
       root.classList.remove('nav-hidden')
     }
 
-    // the Order link: fade to dark, jump, fade back in (instead of gliding through every section)
-    let veil: HTMLDivElement | null = null
-    const fadeToOrder = async () => {
-      if (veil || busy.current) return
-      const v = document.createElement('div')
-      veil = v
-      Object.assign(v.style, { position: 'fixed', inset: '0', background: '#0a0b0d', opacity: '0', zIndex: '9998' })
-      document.body.appendChild(v)
-      await gsap.to(v, { opacity: 1, duration: 0.3, ease: 'power2.out' })
-      if (!cancelled) await walkToOrder(false)
-      await gsap.to(v, { opacity: 0, duration: 0.55, ease: 'power2.inOut' })
-      v.remove()
-      veil = null
-    }
-
     // nav links glide instead of jumping, so the can's moves always play
     const onClick = (e: MouseEvent) => {
       const a = (e.target as HTMLElement).closest('a[href^="#"]') as HTMLAnchorElement | null
@@ -426,9 +414,9 @@ export function Hero() {
       if (id !== 'ingredients' && id !== 'flavors' && id !== 'order') return
       const to = sectionTarget(id)
       if (to == null) return
-      // already near the order section: a short glide is fine
+      // far from the order section: open the order form as a panel. Near it: a short glide is fine.
       if (id === 'order' && Math.abs(window.scrollY - absTop(document.getElementById('order') ?? document.body)) > window.innerHeight * 1.5) {
-        void fadeToOrder()
+        window.dispatchEvent(new CustomEvent('nb:open-order'))
         return
       }
       const duration = id === 'order' ? 1.4 : id === 'flavors' ? 2.4 : 1.6
@@ -502,20 +490,20 @@ export function Hero() {
         ScrollTrigger.refresh()
         await frame()
         if (cancelled) return
-        await walkToOrder(true)
+        await walkToOrder()
         setJumped(true)
       })()
     }
 
     return () => {
       cancelled = true
-      veil?.remove()
       switchRef.current = () => {}
       window.removeEventListener('wheel', onWheel)
       window.removeEventListener('touchstart', onTouchStart)
       window.removeEventListener('touchmove', onTouchMove)
       window.removeEventListener('keydown', onKey)
       document.removeEventListener('click', onClick)
+      window.removeEventListener('nb:order-drawer', onDrawer)
       triggers.forEach((t) => t.kill())
       root.classList.remove('on-block', 'nav-hidden')
       root.style.overflow = ''
