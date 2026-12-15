@@ -215,7 +215,6 @@ export function Hero() {
     // glide down to a section (used after the last flavor and by the nav links)
     const leaveHero = (to: number | HTMLElement, duration = 1.6) => {
       if (busy.current) return
-      tour = false // once they have left the hero, scrolling down never walks through the flavors again
       busy.current = true
       unlock()
       lenis.scrollTo(to, {
@@ -228,8 +227,9 @@ export function Hero() {
       })
     }
 
-    // Before the visitor chooses with an arrow, vertical scrolling tours the flavors. Afterwards,
-    // scrolling down leaves the hero and scrolling up cannot change the selected flavor.
+    // Until the visitor chooses a flavor with an arrow (or a key), vertical scrolling tours the flavors, also when
+    // they come back up to the hero later. After they choose, scrolling down just leaves the hero and scrolling up
+    // cannot change the selected flavor.
     const stepDir = (d: 1 | -1) => {
       if (!locked || busy.current || !canStep.current) return
       if (!tour) {
@@ -274,28 +274,57 @@ export function Hero() {
     }
     switchRef.current = switchFlavor
 
-    // wheel: one gesture is one step. The movement of a gesture is added up until it is big enough to count
-    // (a touchpad starts with tiny deltas), then the rest of the same flick (inertia, a fast wheel) is swallowed.
-    // A new gesture starts after a short pause.
-    let lastWheel = 0
+    // wheel: one gesture is one step, whatever the device. A mouse wheel sends big, separate notches. A touchpad
+    // sends a stream of small movements, then a long tail of tiny ones (1-2px) after the fingers lift, which on some
+    // laptops never fully stops until the cursor moves. So:
+    //  - tiny movements are ignored completely (they are the tail, or noise);
+    //  - the rest is added up with a fast fade-out, and a step happens when the total is big enough;
+    //  - after a step, the next one waits until the movement has died down, or until a clearly new push arrives
+    //    (a mouse notch, a hard flick, or the other direction). Nothing can stay locked out for good.
+    const WHEEL_STEP = 28 // total movement (px) that counts as a step
+    const WHEEL_QUIET = 8 // the total must fall below this before the next gentle step can start
+    const WHEEL_PUSH = 40 // one single movement this big is always a new, deliberate push
     let wheelSum = 0
-    let wheelDone = false
+    let wheelLast = 0
+    let wheelArmed = true
+    const dbg = location.search.includes('wheeldebug') ? document.body.appendChild(document.createElement('pre')) : null
+    if (dbg) Object.assign(dbg.style, { position: 'fixed', left: '8px', bottom: '8px', zIndex: '99999', margin: '0', padding: '6px 8px', font: '12px monospace', color: '#0f0', background: 'rgba(0,0,0,.8)', pointerEvents: 'none' })
     const onWheel = (e: WheelEvent) => {
-      if (!locked) return
-      e.preventDefault()
       // some browsers (Firefox) report wheel notches in lines or pages, not pixels
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1)
+      if (locked) e.preventDefault()
+      if (Math.abs(dy) < 3) return
       const now = performance.now()
-      if (now - lastWheel > 150) {
+      const dt = now - wheelLast
+      wheelLast = now
+      wheelSum = dt > 300 ? 0 : wheelSum * Math.exp(-dt / 140)
+      if (wheelSum * dy < 0 || Math.abs(dy) >= WHEEL_PUSH) {
+        // the other direction, or a hard push: a new gesture
         wheelSum = 0
-        wheelDone = false
+        wheelArmed = true
       }
-      lastWheel = now
-      if (wheelDone) return
+      if (!wheelArmed && Math.abs(wheelSum) < WHEEL_QUIET) wheelArmed = true
       wheelSum += dy
-      if (Math.abs(wheelSum) < 24) return
-      wheelDone = true
-      stepDir(wheelSum > 0 ? 1 : -1)
+      let result = ''
+      if (locked) {
+        if (busy.current) {
+          wheelArmed = false // a step is playing: wait for the movement to die down first
+          result = 'busy'
+        } else if (!wheelArmed) result = 'waiting for quiet'
+        else if (Math.abs(wheelSum) < WHEEL_STEP) result = 'adding up'
+        else {
+          const d = wheelSum > 0 ? 1 : -1
+          wheelArmed = false
+          wheelSum = 0
+          result = d > 0 ? 'STEP down' : 'STEP up'
+          stepDir(d)
+        }
+      } else {
+        // scrolling the page: when the hero locks again on arrival, the leftover movement must die down first
+        wheelArmed = false
+        result = 'not locked'
+      }
+      if (dbg) dbg.textContent = `dy ${dy.toFixed(1)}  total ${wheelSum.toFixed(0)}\narmed ${wheelArmed}  busy ${busy.current}\nlocked ${locked}  tour ${tour}\n${result}`
     }
 
     // touch: a swipe of 40px or more is one step. Up/down steps or leaves, left/right switches flavor.
@@ -358,8 +387,8 @@ export function Hero() {
       await frame()
     }
     const absTop = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY
-    const walkToOrder = async () => {
-      tour = false
+    const walkToOrder = async (endTour: boolean) => {
+      if (endTour) tour = false // coming back from Stripe the flavor was chosen, so it stays
       busy.current = true // keeps the 'arrived back at the top, lock the hero' rule from firing during the jumps
       unlock()
       for (const id of ['ingredients', 'flavors', 'order']) {
@@ -382,7 +411,7 @@ export function Hero() {
       Object.assign(v.style, { position: 'fixed', inset: '0', background: '#0a0b0d', opacity: '0', zIndex: '9998' })
       document.body.appendChild(v)
       await gsap.to(v, { opacity: 1, duration: 0.3, ease: 'power2.out' })
-      if (!cancelled) await walkToOrder()
+      if (!cancelled) await walkToOrder(false)
       await gsap.to(v, { opacity: 0, duration: 0.55, ease: 'power2.inOut' })
       v.remove()
       veil = null
@@ -473,7 +502,7 @@ export function Hero() {
         ScrollTrigger.refresh()
         await frame()
         if (cancelled) return
-        await walkToOrder()
+        await walkToOrder(true)
         setJumped(true)
       })()
     }
